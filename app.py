@@ -372,28 +372,32 @@ else:
                     st.rerun()
 
             if "messages" not in st.session_state:
-                st.session_state.messages = [{"role": "assistant", "content": f"你好！我是你的专属数据分析师（对话仅自己可见，与他人完全隔离）。当前平均粉单价：**{fan_price}**，你可以直接问我渠道、打手或排行榜表现！"}]
+                st.session_state.messages = [{"role": "assistant", "content": f"你好！我是你的专属数据分析师（对话仅自己可见，与他人完全隔离）。当前平均粉单价：**{fan_price}**，你可以直接问我近3天、近7天或总数据的渠道、打手和倍数表现！"}]
 
             chat_box = st.container(height=340)
             for msg in st.session_state.messages:
                 chat_box.chat_message(msg["role"]).write(msg["content"])
 
-            if prompt := st.chat_input("输入问题，例如：哪个渠道倍数最高？", key="float_ai_input"):
+            if prompt := st.chat_input("输入问题，例如：近3天整体倍数是多少？", key="float_ai_input"):
                 st.session_state.messages.append({"role": "user", "content": prompt})
                 chat_box.chat_message("user").write(prompt)
                 with chat_box.chat_message("assistant"):
                     with st.spinner("分析中..."):
                         try:
                             b_url = ("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else (("https://api." + "deepseek" + ".com") if ai_provider == "DeepSeek" else ("https://api." + "openai" + ".com/v1"))
-                            m_name = "llama-3.3-70b-versatile" if "Groq" in ai_provider else ("deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini")
+                            m_name = "openai/gpt-oss-120b" if "Groq" in ai_provider else ("deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini")
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
-                            ctx = f"周期：{period} | 粉单价：{fan_price}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势】：\n{detail_summary.head(40).to_markdown(index=False)}"
-                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。指标：资源费=进粉*粉单价，预计三单成本=资源费/三充，预估资源倍数=客损/资源费。回答简洁精准。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
+                            
+                            # 同时把近3天、近7天和全部总数据汇总传给 AI，确保问任何周期都能精准回答
+                            df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
+                            df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
+                            s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
+                            s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
+                            s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
+                            
+                            ctx = f"粉单价：{fan_price}\n【大盘总计】：全部({s_all}) | 近7天({s_7d}) | 近3天({s_3d})\n【当前选中周期({period})渠道明细】：\n{channel_summary.to_markdown(index=False)}\n【当前选中周期打手姿势前30】：\n{detail_summary.head(30).to_markdown(index=False)}"
+                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(保留1位小数)，三单客损=客损/三充。请直接给出精准数字和简明建议。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
                             reply = res.choices[0].message.content
-                            st.write(reply)
-                            st.session_state.messages.append({"role": "assistant", "content": reply})
-                        except Exception as e:
-                            st.error(f"调用出错：{e}")
                             st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
                         except Exception as e:
