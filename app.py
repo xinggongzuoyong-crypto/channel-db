@@ -154,6 +154,27 @@ with st.sidebar:
                 st.rerun()
 df = load_all_data()
 
+df = load_all_data()
+
+@st.cache_data(ttl=300)
+def get_last_updated_cached():
+    cfg_time = supabase.table("app_config").select("last_updated").eq("id", 1).execute()
+    return cfg_time.data[0].get("last_updated") if (cfg_time.data and cfg_time.data[0].get("last_updated")) else "暂无记录"
+
+@st.cache_data(ttl=300)
+def build_base_summaries(_df):
+    _df = _df.copy()
+    _df['record_date'] = pd.to_datetime(_df['record_date'])
+    if 'fans' not in _df.columns:
+        _df['fans'] = 0
+    _df['当天日期'] = _df['record_date'].dt.strftime('%Y-%m-%d')
+    daily_base = _df.groupby(['当天日期', 'channel', 'operator_name', 'method'], as_index=False).agg(
+        进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
+        一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
+        五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
+    )
+    return _df, daily_base
+
 ratio_cell_style = JsCode("""
 function(params) {
     if (params.value > 3) {
@@ -216,9 +237,9 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
-    df['record_date'] = pd.to_datetime(df['record_date'])
-    if 'fans' not in df.columns: df['fans'] = 0
+    df, daily_base = build_base_summaries(df)
     latest_date = df['record_date'].max()
+    last_up = get_last_updated_cached()
 
     col_p1, col_p2, col_p3 = st.columns([3.8, 2.2, 4.0])
     with col_p1:
@@ -226,13 +247,12 @@ else:
     with col_p2:
         fan_price = st.number_input("💰 平均粉单价（自由填写）：", min_value=0.0, value=0.0, step=0.5, format="%.2f")
     with col_p3:
-        cfg_time = supabase.table("app_config").select("last_updated").eq("id", 1).execute()
-        last_up = cfg_time.data[0].get("last_updated") if (cfg_time.data and cfg_time.data[0].get("last_updated")) else "暂无记录"
         st.markdown(f"<div style='text-align:right; color:#666; padding-top:26px; font-size:13px;'>累计 <b>{len(df)}</b> 条 · 最新 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 上次更新 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
 
     df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))] if period == "近3天总数据" else (df[df['record_date'] >= (latest_date - timedelta(days=6))] if period == "近7天总数据" else df)
 
     def add_ratios(agg):
+        agg = agg.copy()
         agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
         agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
         agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
@@ -251,18 +271,12 @@ else:
 
     channel_summary = calc_summary(['channel']).sort_values(by='客损', ascending=False)
     detail_summary = calc_summary(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
-    
-    df_daily = df.copy()
-    df_daily['当天日期'] = df_daily['record_date'].dt.strftime('%Y-%m-%d')
-    daily_agg = df_daily.groupby(['当天日期', 'channel', 'operator_name', 'method'], as_index=False).agg(
-        进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
-        一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
-        五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
-    )
-    daily_summary = add_ratios(daily_agg).sort_values(by=['当天日期', '客损'], ascending=[False, False])
+    daily_summary = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🤖 AI 数据分析客服"])
-    with tab1:
+    
+    @st.fragment
+    def render_tab1():
         f1, f2, f3 = st.columns(3)
         with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
         with f2: sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
@@ -275,7 +289,8 @@ else:
         if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
         render_fast_excel_table(show_d, "ag_daily", enable_pagination=True)
 
-    with tab2:
+    @st.fragment
+    def render_tab2():
         f2_1, f2_2 = st.columns(2)
         with f2_1: sel_p_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
         with f2_2:
@@ -286,23 +301,18 @@ else:
         if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
         render_fast_excel_table(show_df, "ag_detail", enable_pagination=False)
 
-    with tab3:
-        render_fast_excel_table(channel_summary, "ag_channel", enable_pagination=False)
-
-    with tab4:
+    @st.fragment
+    def render_tab4():
         rank_period = st.radio("📊 选择排行榜周期（最高以近30天数据为基准）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
         days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
         min_fans_map = {"近30天排行": 2000, "15天排行": 1000, "7天排行": 500, "3天排行": 1}
         min_req = min_fans_map[rank_period]
-
         df_rank = df[df['record_date'] >= (latest_date - timedelta(days=days_map[rank_period]))]
 
         def build_rank_table(group_cols):
             r_agg = df_rank.groupby(group_cols, as_index=False).agg(粉量=('fans', 'sum'), 三充=('third_pay', 'sum'), 总客损=('customer_loss', 'sum'))
-            # 过滤掉 0粉量且0客损 的无效记录，并严格执行各周期最低上榜粉量门槛
             r_agg = r_agg[~((r_agg['粉量'] == 0) & (r_agg['总客损'] == 0))]
             r_agg = r_agg[r_agg['粉量'] >= min_req].copy()
-
             r_agg['三单客损'] = (r_agg['总客损'] / r_agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
             res_cost = r_agg['粉量'] * fan_price
             r_agg['倍数'] = (r_agg['总客损'] / res_cost.replace(0, pd.NA)).fillna(0).round(1)
@@ -322,13 +332,16 @@ else:
         col_r1, col_r2 = st.columns([6, 4])
         with col_r1: st.markdown(f"#### 🎯 打手排行榜（{rank_period}）")
         with col_r2: sel_r_ch = st.selectbox("按渠道筛选打手榜（仅自己可见）：", ["全部渠道"] + list(df_rank['channel'].unique()), key="r_ch_filter")
-        
         op_rank_df = build_rank_table(['channel', 'operator_name', 'method'])
         if sel_r_ch != "全部渠道":
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
         render_fast_excel_table(op_rank_df, "ag_rank_op", enable_pagination=False)
 
+    with tab1: render_tab1()
+    with tab2: render_tab2()
+    with tab3: render_fast_excel_table(channel_summary, "ag_channel", enable_pagination=False)
+    with tab4: render_tab4()
     with tab5:
         if "messages" not in st.session_state:
             st.session_state.messages = [{"role": "assistant", "content": f"你好！我已读取全部累计数据（当前平均粉单价：{fan_price}）。随时向我提问！"}]
@@ -346,7 +359,7 @@ else:
                 with chat_container.chat_message("assistant"):
                     with st.spinner("正在深度分析数据..."):
                         try:
-                            b_url = ("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://api." + "https://openai.com")
+                            b_url = ("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://openai.com")
                             m_name = "deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini"
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
                             ctx = f"周期：{period} | 粉单价：{fan_price}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势】：\n{detail_summary.head(50).to_markdown(index=False)}"
@@ -356,3 +369,4 @@ else:
                             st.session_state.messages.append({"role": "assistant", "content": reply})
                         except Exception as e:
                             st.error(f"AI 调用出错：{e}")
+
