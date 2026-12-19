@@ -188,20 +188,7 @@ bj_now = get_bj_now()
 bj_today_str = bj_now.strftime('%Y-%m-%d')
 bj_clock_str = bj_now.strftime('%Y-%m-%d %H:%M')
 
-try:
-    need_auto = True if last_up == "暂无记录" else (bj_now - pd.to_datetime(last_up)).total_seconds() > 900
-    if need_auto:
-        cfg_u = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
-        s_url = cfg_u.data[0].get("sheet_url") if cfg_u.data else ""
-        if s_url:
-            cnt_auto, _ = run_sync(s_url)
-            if cnt_auto > 0:
-                last_up = bj_now.strftime('%Y-%m-%d %H:%M:%S')
-                supabase.table("app_config").upsert({"id": 1, "last_updated": last_up}).execute()
-                st.cache_data.clear()
-                df = load_all_data()
-except Exception:
-    pass
+
 with st.sidebar:
     st.markdown("### 🐎 鼎力天马渠道数据汇总")
     u_c1, u_c2 = st.columns([6.5, 3.5])
