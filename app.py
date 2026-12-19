@@ -4,7 +4,6 @@ from supabase import create_client
 from datetime import timedelta, datetime
 from openai import OpenAI
 from sync import run_sync
-from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
@@ -189,77 +188,64 @@ def build_base_summaries(_df):
     )
     return _df, daily_base
 
-ratio_cell_style = JsCode("""
-function(params) {
-    if (params.value > 3) {
-        return {'backgroundColor': '#d4edda', 'color': '#155724', 'fontWeight': 'bold'};
-    } else if (params.value > 0 && params.value < 2) {
-        return {'backgroundColor': '#f8d7da', 'color': '#721c24', 'fontWeight': 'bold'};
-    }
-    return null;
-}
-""")
+def render_native_fast_table(target_df, max_rows=2000, tbl_id="main"):
+    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows).reset_index(drop=True)
 
-def render_native_fast_table(target_df, max_rows=1000, table_key="main"):
-    if not target_df.empty and "进粉" in target_df.columns:
-        t_fans = int(target_df["进粉"].sum())
-        t_dl = int(target_df["下载"].sum())
-        t_p1 = int(target_df["首充"].sum())
-        t_bp1 = int(target_df["大首充"].sum()) if "大首充" in target_df.columns else 0
-        t_p3 = int(target_df["三充"].sum())
-        t_bp3 = int(target_df["大三充"].sum()) if "大三充" in target_df.columns else 0
-        t_loss = round(float(target_df["客损"].sum()), 1)
-        t_cost = int(target_df["资源费"].sum()) if "资源费" in target_df.columns else 0
+    def highlight_ratio(val):
+        if isinstance(val, (int, float)):
+            if val > 3:
+                return 'background-color: #d4edda; color: #155724; font-weight: bold;'
+            elif 0 < val < 2:
+                return 'background-color: #f8d7da; color: #721c24; font-weight: bold;'
+        return ''
+
+    styled_df = display_df.style
+    for col in ["预估资源倍数", "倍数"]:
+        if col in display_df.columns:
+            styled_df = styled_df.map(highlight_ratio, subset=[col])
+
+    fmt_dict = {c: "{:.2f}" for c in ["下载率(%)", "首充率(%)"] if c in display_df.columns}
+    fmt_dict.update({c: "{:.1f}" for c in ["客损", "总客损", "预估资源倍数", "倍数", "大首充占比(%)", "大三充占比(%)"] if c in display_df.columns})
+    if fmt_dict:
+        styled_df = styled_df.format(fmt_dict)
+
+    exact_height = min(len(display_df) * 35 + 45, 720)
+    event = st.dataframe(
+        styled_df,
+        use_container_width=True,
+        height=exact_height,
+        hide_index=True,
+        on_select="rerun",
+        selection_mode="multi-row",
+        key=f"native_tbl_{tbl_id}_{len(display_df)}"
+    )
+
+    sel_rows = event.selection.rows if (event and hasattr(event, "selection") and event.selection) else []
+    calc_df = display_df.iloc[sel_rows] if sel_rows else target_df
+    prefix_label = f"✅ **已勾选 {len(sel_rows)} 行实时求和**" if sel_rows else f"📊 **当前筛选全部 {len(target_df)} 条总计**（勾选左侧方框可对任意多行实时求和）"
+
+    if not calc_df.empty and ("进粉" in calc_df.columns or "粉量" in calc_df.columns):
+        fan_col = "进粉" if "进粉" in calc_df.columns else "粉量"
+        loss_col = "客损" if "客损" in calc_df.columns else "总客损"
+        t_fans = int(calc_df[fan_col].sum())
+        t_dl = int(calc_df["下载"].sum()) if "下载" in calc_df.columns else 0
+        t_p1 = int(calc_df["首充"].sum()) if "首充" in calc_df.columns else 0
+        t_bp1 = int(calc_df["大首充"].sum()) if "大首充" in calc_df.columns else 0
+        t_p3 = int(calc_df["三充"].sum()) if "三充" in calc_df.columns else 0
+        t_bp3 = int(calc_df["大三充"].sum()) if "大三充" in calc_df.columns else 0
+        t_loss = round(float(calc_df[loss_col].sum()), 1)
+        t_cost = int(calc_df["资源费"].sum()) if "资源费" in calc_df.columns else int(round(t_fans * fan_price))
         t_mult = round(t_loss / t_cost, 1) if t_cost > 0 else 0.0
         bp1_pct = round(t_bp1 / t_p1 * 100, 1) if t_p1 > 0 else 0.0
         bp3_pct = round(t_bp3 / t_p3 * 100, 1) if t_p3 > 0 else 0.0
-        st.caption(
-            f"📊 **共 {len(target_df)} 条**（展示前 {min(len(target_df), max_rows)} 条）｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
-            f"首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ 三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
-        )
 
-    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows)
-    gb = GridOptionsBuilder.from_dataframe(display_df)
-    gb.configure_default_column(resizable=True, sortable=True, filter=False, suppressMenu=True, minWidth=30, flex=0.55)
-    for col in display_df.columns:
-        if col == "排名":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=42, flex=0.45)
-        elif col == "姿势":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=90, flex=1.75)
-        elif col in ["渠道", "打手"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=46, flex=0.72)
-        elif col == "当天日期":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=66, flex=0.9)
-        elif col in ["预估资源倍数", "倍数"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75, cellStyle=ratio_cell_style)
-        elif col in ["客损", "总客损", "粉量", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "大首充占比(%)", "大三充占比(%)", "三单客损"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=44, flex=0.72)
+        if "进粉" in calc_df.columns:
+            st.info(
+                f"{prefix_label} ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ "
+                f"三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
+            )
         else:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=30, flex=0.52)
-
-    grid_opts = {
-        "enableRangeSelection": True,
-        "suppressMenuHide": True,
-        "localeText": {
-            "sum": "总和", "avg": "平均", "count": "计数", "min": "最小", "max": "最大",
-            "totalRows": "总行数", "totalAndFilteredRows": "行数"
-        },
-        "statusBar": {
-            "statusPanels": [
-                {"statusPanel": "agAggregationComponent", "align": "left", "statusPanelParams": {"aggFuncs": ["sum", "avg", "count"]}},
-                {"statusPanel": "agTotalAndFilteredRowCountComponent", "align": "right"}
-            ]
-        }
-    }
-    gb.configure_grid_options(**grid_opts)
-    exact_height = min(len(display_df) * 28 + 115, 760)
-    AgGrid(
-        display_df, gridOptions=gb.build(), height=exact_height, fit_columns_on_grid_load=True,
-        update_on=[], allow_unsafe_jscode=True, enable_enterprise_modules=True,
-        custom_css={".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {"display": "none !important"}},
-        key=f"stable_grid_{view_tab}_{len(display_df.columns)}"
-    )
-
+            st.info(f"{prefix_label} ｜ 粉量：**{t_fans}** ｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**")
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
@@ -326,7 +312,7 @@ else:
         if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
         if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
         if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
-        render_native_fast_table(show_d, max_rows=1000)
+        render_native_fast_table(show_d, max_rows=2000, tbl_id="tab1")
 
     elif view_tab == "🎯 渠道-打手-姿势周期总数据":
         f2_1, f2_2 = st.columns(2)
@@ -337,10 +323,10 @@ else:
         show_df = detail_summary
         if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
         if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
-        render_native_fast_table(show_df, max_rows=1000)
+        render_native_fast_table(show_df, max_rows=2000, tbl_id="tab2")
 
     elif view_tab == "🏆 渠道大盘总数据":
-        render_native_fast_table(channel_summary, max_rows=1000)
+        render_native_fast_table(channel_summary, max_rows=2000, tbl_id="tab3")
 
     elif view_tab == "🏅 资源排行榜":
         rank_period = st.radio("📊 选择排行榜周期（最高以近30天数据为基准）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
@@ -361,7 +347,7 @@ else:
 
         st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
         st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
-        render_native_fast_table(build_rank_table(['channel']), max_rows=1000)
+        render_native_fast_table(build_rank_table(['channel']), max_rows=2000, tbl_id="tab4_ch")
 
         st.divider()
         col_r1, col_r2 = st.columns([6, 4])
@@ -371,7 +357,7 @@ else:
         if sel_r_ch != "全部渠道":
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
-        render_native_fast_table(op_rank_df, max_rows=1000)
+        render_native_fast_table(op_rank_df, max_rows=2000, tbl_id="tab4_op")
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
