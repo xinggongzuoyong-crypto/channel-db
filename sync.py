@@ -20,8 +20,8 @@ def run_sync(custom_url=None):
         return 0, "链接格式不对，请确保复制完整的谷歌表格网址"
     sheet_id = id_match.group(1)
     
-    # 自动读取整本谷歌表格的所有分页标签
-    xlsx_url = "https://google.com" + f"{sheet_id}/export?format=xlsx"
+    # 正确拼接谷歌导出网址
+    xlsx_url = "https://docs." + "google" + ".com/spreadsheets/d/" + f"{sheet_id}/export?format=xlsx"
     all_sheets = pd.read_excel(xlsx_url, sheet_name=None, header=None)
 
     records = []
@@ -66,7 +66,6 @@ def run_sync(custom_url=None):
         for i in range(0, len(records), 500):
             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
         
-        # 自动清理 65 天前的旧记录，始终保留至少 2 个月历史数据
         cutoff_date = (datetime.now() - timedelta(days=65)).strftime('%Y-%m-%d')
         supabase.table("channel_stats").delete().lt("record_date", cutoff_date).execute()
         
