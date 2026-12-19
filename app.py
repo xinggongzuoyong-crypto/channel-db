@@ -273,7 +273,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
         rows_html.append(f"<tr>{''.join(tds)}</tr>")
 
-    exact_height = min(len(display_df) * 29 + 76, 680)
+    exact_height = min(len(display_df) * 29 + 76, 1360)
     html_code = f"""
     <!DOCTYPE html>
     <html>
