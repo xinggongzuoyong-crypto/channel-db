@@ -161,14 +161,16 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         sortable=True,
         filter=False,
         suppressMenu=True,
-        minWidth=42,
-        flex=1
+        minWidth=32,
+        flex=0.7
     )
     for col in display_df.columns:
         if col in ["渠道", "打手", "姿势", "当天日期"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=75, flex=1.4)
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=70, flex=1.3)
+        elif col in ["客损", "下载率(%)", "首充率(%)", "三单客损"]:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.85)
         else:
-            gb.configure_column(col, filter=False, suppressMenu=True)
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=32, flex=0.6)
     
     grid_opts = {
         "enableRangeSelection": True,
