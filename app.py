@@ -4,7 +4,6 @@ from supabase import create_client
 from datetime import timedelta, datetime
 from openai import OpenAI
 from sync import run_sync
-from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
@@ -14,7 +13,7 @@ st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layo
 
 st.markdown("""
 <style>
-    .block-container { padding-top: 1.5rem; padding-bottom: 1rem; }
+    .block-container { padding-top: 1.5rem; padding-bottom: 4.5rem; }
     header[data-testid="stHeader"] { background: transparent; }
 </style>
 """, unsafe_allow_html=True)
@@ -185,65 +184,44 @@ def build_base_summaries(_df):
     )
     return _df, daily_base
 
-ratio_cell_style = JsCode("""
-function(params) {
-    if (params.value > 3) {
-        return {'backgroundColor': '#d4edda', 'color': '#155724', 'fontWeight': 'bold'};
-    } else if (params.value > 0 && params.value < 2) {
-        return {'backgroundColor': '#f8d7da', 'color': '#721c24', 'fontWeight': 'bold'};
-    }
-    return null;
-}
-""")
-
-def render_fast_excel_table(target_df, key_name, enable_pagination=False):
-    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"})
-    gb = GridOptionsBuilder.from_dataframe(display_df)
-    gb.configure_default_column(resizable=True, sortable=True, filter=False, suppressMenu=True, minWidth=30, flex=0.55)
-    for col in display_df.columns:
-        if col == "排名":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=42, flex=0.45)
-        elif col == "姿势":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=90, flex=1.75)
-        elif col in ["渠道", "打手"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=46, flex=0.72)
-        elif col == "当天日期":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=66, flex=0.9)
-        elif col in ["预估资源倍数", "倍数"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75, cellStyle=ratio_cell_style)
-        elif col in ["客损", "总客损", "粉量", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "三单客损"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=44, flex=0.72)
-        else:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=30, flex=0.52)
+# 零外部依赖原生极速表格：0.05秒秒开，自带红绿高亮、点击表头升降序、实时合计栏
+def render_native_fast_table(target_df, max_rows=300):
+    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows)
     
-    grid_opts = {
-        "enableRangeSelection": True,
-        "suppressMenuHide": True,
-        "localeText": {
-            "sum": "总和", "avg": "平均", "count": "计数", "min": "最小", "max": "最大",
-            "totalRows": "总行数", "totalAndFilteredRows": "行数", "page": "页",
-            "more": "更多", "to": "至", "of": "共", "next": "下一页", "last": "末页",
-            "first": "首页", "previous": "上一页", "pageSizeSelectorLabel": "每页："
-        },
-        "statusBar": {
-            "statusPanels": [
-                {"statusPanel": "agAggregationComponent", "align": "left", "statusPanelParams": {"aggFuncs": ["sum", "avg", "count"]}},
-                {"statusPanel": "agTotalAndFilteredRowCountComponent", "align": "right"}
-            ]
-        }
-    }
-    if enable_pagination and len(display_df) > 300:
-        gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=300)
-    row_cnt = max(len(display_df), 1)
-    exact_height = min(row_cnt * 28 + 125, 780)
+    # 顶部自动合计汇总条（当前筛选结果的总和与平均一目了然）
+    if not display_df.empty and "进粉" in display_df.columns:
+        t_fans = int(display_df["进粉"].sum())
+        t_dl = int(display_df["下载"].sum())
+        t_p1 = int(display_df["首充"].sum())
+        t_p3 = int(display_df["三充"].sum())
+        t_loss = round(float(display_df["客损"].sum()), 1)
+        t_cost = int(display_df["资源费"].sum()) if "资源费" in display_df.columns else 0
+        t_mult = round(t_loss / t_cost, 1) if t_cost > 0 else 0.0
+        st.caption(f"📊 **当前列表共 {len(target_df)} 条**（展示前 {len(display_df)} 条）｜ 合计进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}** ｜ 三充：**{t_p3}** ｜ 总客损：**{t_loss}** ｜ 资源费：**{t_cost}** ｜ 综合倍数：**{t_mult}**")
 
-    gb.configure_grid_options(**grid_opts)
-    AgGrid(
-        display_df, gridOptions=gb.build(), height=exact_height, fit_columns_on_grid_load=True,
-        update_on=[], allow_unsafe_jscode=True, enable_enterprise_modules=True,
-        custom_css={".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {"display": "none !important"}},
-        key=key_name
-    )
+    # 为【预估资源倍数】或【倍数】添加 >3 标绿、<2 标红 样式
+    def highlight_ratio(val):
+        if isinstance(val, (int, float)):
+            if val > 3:
+                return 'background-color: #d4edda; color: #155724; font-weight: bold;'
+            elif 0 < val < 2:
+                return 'background-color: #f8d7da; color: #721c24; font-weight: bold;'
+        return ''
+
+    ratio_cols = [c for c in ["预估资源倍数", "倍数"] if c in display_df.columns]
+    styled_df = display_df.style.map(highlight_ratio, subset=ratio_cols) if ratio_cols else display_df
+    
+    # 格式化小数位数，防止出现一长串小数
+    fmt_dict = {c: "{:.2f}" for c in ["下载率(%)", "首充率(%)"] if c in display_df.columns}
+    for c in ["预估资源倍数", "倍数"]:
+        if c in display_df.columns: fmt_dict[c] = "{:.1f}"
+    if "客损" in display_df.columns: fmt_dict["客损"] = "{:.1f}"
+    if "总客损" in display_df.columns: fmt_dict["总客损"] = "{:.1f}"
+    if ratio_cols:
+        styled_df = styled_df.format(fmt_dict)
+
+    exact_height = min(len(display_df) * 35 + 42, 760)
+    st.dataframe(styled_df, use_container_width=True, height=exact_height, hide_index=True)
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
@@ -302,7 +280,7 @@ else:
         if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
         if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
         if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
-        render_fast_excel_table(show_d, "ag_daily", enable_pagination=True)
+        render_native_fast_table(show_d, max_rows=300)
 
     @st.fragment
     def render_tab2():
@@ -314,7 +292,7 @@ else:
         show_df = detail_summary
         if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
         if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
-        render_fast_excel_table(show_df, "ag_detail", enable_pagination=False)
+        render_native_fast_table(show_df, max_rows=300)
 
     @st.fragment
     def render_tab4():
@@ -334,13 +312,9 @@ else:
             r_agg.insert(0, '排名', range(1, len(r_agg) + 1))
             return r_agg[['排名'] + group_cols + ['粉量', '总客损', '三单客损', '倍数']]
 
-        if fan_price <= 0:
-            st.warning("💡 提示：请在顶部【💰 平均粉单价】输入当前单价，系统将立刻按倍数从高到低自动排名！")
-        else:
-            st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
-
+        st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
         st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
-        render_fast_excel_table(build_rank_table(['channel']), "ag_rank_ch", enable_pagination=False)
+        render_native_fast_table(build_rank_table(['channel']), max_rows=300)
 
         st.divider()
         col_r1, col_r2 = st.columns([6, 4])
@@ -350,27 +324,29 @@ else:
         if sel_r_ch != "全部渠道":
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
-        render_fast_excel_table(op_rank_df, "ag_rank_op", enable_pagination=False)
+        render_native_fast_table(op_rank_df, max_rows=300)
 
     with tab1: render_tab1()
     with tab2: render_tab2()
-    with tab3: render_fast_excel_table(channel_summary, "ag_channel", enable_pagination=False)
+    with tab3: render_native_fast_table(channel_summary, max_rows=300)
     with tab4: render_tab4()
 
+    # 右下角官网级悬浮 AI 客服小窗口（每个人会话完全独立隔离）
     st.markdown("""
     <style>
-        div[data-testid="stPopover"]:has(button p:contains("AI 客服")) {
+        .ai-float-marker + div[data-testid="stPopover"] {
             position: fixed !important;
             bottom: 48px !important;
             right: 24px !important;
             z-index: 99999 !important;
+            width: auto !important;
         }
-        div[data-testid="stPopover"]:has(button p:contains("AI 客服")) > div > button {
+        .ai-float-marker + div[data-testid="stPopover"] button {
             background: linear-gradient(135deg, #1f77b4, #0d47a1) !important;
             color: white !important;
             border: none !important;
             border-radius: 50px !important;
-            padding: 10px 20px !important;
+            padding: 10px 22px !important;
             box-shadow: 0 4px 16px rgba(31, 119, 180, 0.45) !important;
             font-weight: bold !important;
         }
@@ -378,9 +354,10 @@ else:
             width: 390px !important;
             max-width: 90vw !important;
             border-radius: 12px !important;
-            box-shadow: 0 8px 30px rgba(0,0,0,0.18) !important;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.2) !important;
         }
     </style>
+    <div class="ai-float-marker"></div>
     """, unsafe_allow_html=True)
 
     @st.fragment
@@ -417,5 +394,9 @@ else:
                             st.session_state.messages.append({"role": "assistant", "content": reply})
                         except Exception as e:
                             st.error(f"调用出错：{e}")
+                            st.write(reply)
+                            st.session_state.messages.append({"role": "assistant", "content": reply})
+                        except Exception as e:
+                            st.error(f"调用出错：{e}")
 
-        render_floating_ai_widget()
+    render_floating_ai_widget()
