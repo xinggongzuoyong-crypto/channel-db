@@ -165,12 +165,17 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         flex=0.7
     )
     for col in display_df.columns:
-        if col in ["渠道", "打手", "姿势", "当天日期"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=70, flex=1.3)
+        if col == "姿势":
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=95, flex=1.8)
+        elif col in ["渠道", "打手"]:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75)
+        elif col == "当天日期":
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=68, flex=0.95)
         elif col in ["客损", "下载率(%)", "首充率(%)", "三单客损"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.85)
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=44, flex=0.72)
         else:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=32, flex=0.6)
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=32, flex=0.58)
+
     
     grid_opts = {
         "enableRangeSelection": True,
@@ -189,10 +194,11 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         }
     }
     
-    if enable_pagination and len(display_df) > 100:
-         gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=100)
+    if enable_pagination and len(display_df) > 300:
+        gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=300)
     row_cnt = max(len(display_df), 1)
-    exact_height = min(row_cnt * 28 + 125, 620)
+    exact_height = min(row_cnt * 28 + 125, 780)
+
 
 
     gb.configure_grid_options(**grid_opts)
