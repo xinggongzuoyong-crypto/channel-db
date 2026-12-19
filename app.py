@@ -368,6 +368,10 @@ else:
     @st.fragment
     def render_floating_ai_widget():
         with st.popover("💬 AI 客服"):
+
+            memories = get_ai_memories()
+
+
             h_col1, h_col2 = st.columns([6.5, 3.5])
             with h_col1:
                 st.markdown("**🤖 智能助手** *(按住此处可拖动 · 右下角可缩放)*")
