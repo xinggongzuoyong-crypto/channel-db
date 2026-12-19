@@ -5,7 +5,7 @@ from datetime import timedelta
 from openai import OpenAI
 
 # ================= 专属云端数据库配置 =================
-SUPABASE_URL = "https://lbaipxnqteebcfdiyrkp.supabase.co"
+SUPABASE_URL = "https://supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
 # ====================================================
 
@@ -14,23 +14,57 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 st.set_page_config(page_title="渠道投放智能分析 & AI客服", layout="wide")
 st.title("📊 渠道投放数据中心 & AI 数据分析客服")
 
-# ----------------- 通用数据清洗入库函数 -----------------
 def process_and_upload(rows_list):
+    col_map = {}
+    for row in rows_list[:10]:
+        row_strs = [str(c).strip() for c in row]
+        if "编号" in row_strs and ("渠道" in row_strs or "当天日期" in row_strs):
+            for idx, name in enumerate(row_strs):
+                if name and name not in col_map:
+                    col_map[name] = idx
+            break
+
+    def get_idx(keywords, fallback):
+        for kw in keywords:
+            for col_name, idx in col_map.items():
+                if kw == col_name or kw in col_name:
+                    return idx
+        return fallback
+
+    idx_rec = get_idx(["当天日期", "日期"], 0)
+    idx_ret = get_idx(["回流日期"], 1)
+    idx_id = get_idx(["编号"], 2)
+    idx_url = get_idx(["OP链接", "链接"], 3)
+    idx_traf = get_idx(["放量"], 4)
+    idx_clk = get_idx(["点击量", "点击"], 5)
+    idx_vis = get_idx(["访客"], 6)
+    idx_card = get_idx(["卡密"], 9)
+    idx_ch = get_idx(["渠道"], 10)
+    idx_op = get_idx(["打手"], 11)
+    idx_mth = get_idx(["姿势"], 12)
+    idx_dl = get_idx(["下载"], 14)
+    idx_reg = get_idx(["注册"], 15)
+    idx_p1 = get_idx(["首充"], 16)
+    idx_p2 = get_idx(["二充"], 17)
+    idx_p3 = get_idx(["三充"], 18)
+    idx_p4 = get_idx(["四充"], 19)
+    idx_p5 = get_idx(["五充"], 20)
+    idx_p6 = get_idx(["六充"], 21)
+    idx_loss = get_idx(["客损"], 22)
+
     records = []
     for row in rows_list:
-        if len(row) < 15:
+        if len(row) <= max(idx_id, idx_rec):
             continue
-        op_id_val = str(row[2]).strip()
+        op_id_val = str(row[idx_id]).strip()
         if not op_id_val or op_id_val in ["编号", "nan", "None"]:
             continue
-        
         try:
-            rec_date = pd.to_datetime(str(row[0]).strip()).strftime('%Y-%m-%d')
+            rec_date = pd.to_datetime(str(row[idx_rec]).strip()).strftime('%Y-%m-%d')
         except:
             continue
-
         try:
-            ret_str = str(row[1]).strip()
+            ret_str = str(row[idx_ret]).strip()
             ret_date = pd.to_datetime(ret_str).strftime('%Y-%m-%d') if ret_str and ret_str not in ["nan", "None", ""] else rec_date
         except:
             ret_date = rec_date
@@ -38,15 +72,13 @@ def process_and_upload(rows_list):
         def clean_int(idx):
             if idx >= len(row): return 0
             val = str(row[idx]).strip().replace(',', '')
-            if not val or val in ["nan", "None"]: return 0
-            try: return int(float(val))
+            try: return int(float(val)) if val and val not in ["nan", "None"] else 0
             except: return 0
 
         def clean_float(idx):
             if idx >= len(row): return 0.0
             val = str(row[idx]).strip().replace(',', '')
-            if not val or val in ["nan", "None"]: return 0.0
-            try: return float(val)
+            try: return float(val) if val and val not in ["nan", "None"] else 0.0
             except: return 0.0
 
         def clean_str(idx, default=""):
@@ -55,33 +87,22 @@ def process_and_upload(rows_list):
             return default if val in ["nan", "None", ""] else val
 
         records.append({
-            "record_date": rec_date,
-            "return_date": ret_date,
-            "op_id": op_id_val,
-            "op_url": clean_str(3),
-            "traffic_type": clean_str(4),
-            "clicks": clean_int(5),
-            "visitors": clean_int(6),
-            "card_key": clean_str(9),
-            "channel": clean_str(10, "未知渠道"),
-            "operator_name": clean_str(11, "未知打手"),
-            "method": clean_str(12, "未知姿势"),
-            "downloads": clean_int(14),
-            "registrations": clean_int(15),
-            "first_pay": clean_int(16),
-            "second_pay": clean_int(17),
-            "third_pay": clean_int(18),
-            "fourth_pay": clean_int(19),
-            "fifth_pay": clean_int(20),
-            "sixth_pay": clean_int(21),
-            "customer_loss": clean_float(22)
+            "record_date": rec_date, "return_date": ret_date, "op_id": op_id_val,
+            "op_url": clean_str(idx_url), "traffic_type": clean_str(idx_traf),
+            "clicks": clean_int(idx_clk), "visitors": clean_int(idx_vis),
+            "card_key": clean_str(idx_card), "channel": clean_str(idx_ch, "未知渠道"),
+            "operator_name": clean_str(idx_op, "未知打手"), "method": clean_str(idx_mth, "未知姿势"),
+            "downloads": clean_int(idx_dl), "registrations": clean_int(idx_reg),
+            "first_pay": clean_int(idx_p1), "second_pay": clean_int(idx_p2),
+            "third_pay": clean_int(idx_p3), "fourth_pay": clean_int(idx_p4),
+            "fifth_pay": clean_int(idx_p5), "sixth_pay": clean_int(idx_p6),
+            "customer_loss": clean_float(idx_loss)
         })
-    # 同一批次导入多天数据时，自动按 op_id 保留最新日期（record_date最大）的那一条
+
     dedup_dict = {}
     for r in sorted(records, key=lambda x: x["record_date"]):
         dedup_dict[r["op_id"]] = r
     return list(dedup_dict.values())
-
 # ----------------- 侧边栏：文件导入 / 粘贴录入 & AI配置 -----------------
 with st.sidebar:
     st.header("📥 1. 每日数据导入")
