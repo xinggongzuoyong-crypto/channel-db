@@ -21,7 +21,9 @@ st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layo
 st.markdown("""
 <style>
     .block-container { padding-top: 1.0rem !important; padding-bottom: 3.5rem !important; max-width: 98% !important; }
-    header[data-testid="stHeader"] { background: transparent !important; pointer-events: none; }
+    header[data-testid="stHeader"] { background: transparent !important; }
+    button[data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"] { pointer-events: auto !important; visibility: visible !important; display: flex !important; }
+
     [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
     .stAppDeployButton, #MainMenu, footer, [data-testid="manage-app-button"],
     div[class*="viewerBadge_container"], div[class*="StatusWidget"] {
