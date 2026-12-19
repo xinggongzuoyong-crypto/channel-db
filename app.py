@@ -9,6 +9,9 @@ SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
+def get_bj_now():
+    return datetime.utcnow() + timedelta(hours=8)
+
 st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layout="wide")
 
 st.markdown("""
@@ -56,7 +59,7 @@ with col_t2:
                     with st.spinner("同步中..."):
                         cnt, msg = run_sync(new_url.strip())
                         if cnt > 0:
-                            now_str = (datetime.utcnow() + timedelta(hours=6, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+                            now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
                             supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
                             st.cache_data.clear()
                             st.success(f"同步成功（{cnt}条）")
@@ -108,7 +111,7 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
-                        now_str = (datetime.utcnow() + timedelta(hours=6, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+                        now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
                         supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
                         st.cache_data.clear()
                         st.success(f"成功导入 {len(records)} 条！")
@@ -125,7 +128,7 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
-                        now_str = (datetime.utcnow() + timedelta(hours=6, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+                        now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
                         supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
                         st.cache_data.clear()
                         st.success(f"成功导入 {len(records)} 条！")
@@ -173,14 +176,17 @@ def get_saved_fan_price():
     return float(val) if val is not None else 0.0
 
 @st.cache_data(ttl=900)
-def compute_all_tables(_df, period_str, f_price):
+def compute_all_tables(_df, period_str, f_price, bj_today_str):
     _df = _df.copy()
     _df['record_date'] = pd.to_datetime(_df['record_date'])
+    bj_today_dt = pd.to_datetime(bj_today_str)
+    # 严格屏蔽大于当前北京时间的未来空日期行（如提前建的明天模板行）
+    _df = _df[_df['record_date'] <= bj_today_dt].copy()
+
     for col in ['fans', 'big_first_pay', 'big_third_pay']:
         if col not in _df.columns:
             _df[col] = 0
     _df['当天日期'] = _df['record_date'].dt.strftime('%Y-%m-%d')
-    latest_dt = _df['record_date'].max()
 
     def add_ratios(agg):
         agg = agg.copy()
@@ -202,7 +208,8 @@ def compute_all_tables(_df, period_str, f_price):
     )
     daily_sum = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-    df_f = _df[_df['record_date'] >= (latest_dt - timedelta(days=2))] if period_str == "近3天总数据" else (_df[_df['record_date'] >= (latest_dt - timedelta(days=6))] if period_str == "近7天总数据" else _df)
+    # 严格按当前北京时间往前推算近3天、近7天
+    df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=2))] if period_str == "近3天总数据" else (_df[_df['record_date'] >= (bj_today_dt - timedelta(days=6))] if period_str == "近7天总数据" else _df)
 
     def calc_sum(g_cols):
         agg = df_f.groupby(g_cols, as_index=False).agg(
@@ -215,7 +222,7 @@ def compute_all_tables(_df, period_str, f_price):
 
     ch_sum = calc_sum(['channel']).sort_values(by='客损', ascending=False)
     det_sum = calc_sum(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
-    return _df, latest_dt, daily_sum, det_sum, ch_sum
+    return _df, bj_today_dt, daily_sum, det_sum, ch_sum
 def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows).reset_index(drop=True)
 
@@ -374,10 +381,13 @@ if df.empty:
 else:
     last_up = get_last_updated_cached()
     saved_fp = get_saved_fan_price()
+    bj_now = get_bj_now()
+    bj_today_str = bj_now.strftime('%Y-%m-%d')
+    bj_clock_str = bj_now.strftime('%Y-%m-%d %H:%M')
 
     col_p1, col_p2, col_p3 = st.columns([3.8, 2.2, 4.0])
     with col_p1:
-        period = st.radio("⏱️ 统计周期：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
+        period = st.radio("⏱️ 统计周期（按北京时间）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
     with col_p2:
         fan_price = st.number_input("💰 平均粉单价（永久保存）：", min_value=0.0, value=saved_fp, step=0.5, format="%.2f")
         if abs(fan_price - saved_fp) > 1e-6:
@@ -385,9 +395,9 @@ else:
             get_saved_fan_price.clear()
             st.rerun()
 
-    df, latest_date, daily_summary, detail_summary, channel_summary = compute_all_tables(df, period, fan_price)
+    df, bj_today_dt, daily_summary, detail_summary, channel_summary = compute_all_tables(df, period, fan_price, bj_today_str)
     with col_p3:
-        st.markdown(f"<div style='text-align:right; color:#666; padding-top:26px; font-size:13px;'>累计 <b>{len(df)}</b> 条 · 最新 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 上次更新 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
+        st.markdown(f"<div style='text-align:right; color:#666; padding-top:26px; font-size:13px;'>🇨🇳 北京时间 <b>{bj_clock_str}</b> · 累计 <b>{len(df)}</b> 条 · 上次同步 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
 
     view_tab = st.radio(
         "📑 选择数据看板：",
@@ -425,11 +435,11 @@ else:
         render_native_fast_table(channel_summary, max_rows=1000, tbl_id="tab3")
 
     elif view_tab == "🏅 资源排行榜":
-        rank_period = st.radio("📊 选择排行榜周期（最高以近30天数据为基准）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
+        rank_period = st.radio("📊 选择排行榜周期（严格按北京时间计算）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
         days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
         min_fans_map = {"近30天排行": 2000, "15天排行": 1000, "7天排行": 500, "3天排行": 1}
         min_req = min_fans_map[rank_period]
-        df_rank = df[df['record_date'] >= (latest_date - timedelta(days=days_map[rank_period]))]
+        df_rank = df[df['record_date'] >= (bj_today_dt - timedelta(days=days_map[rank_period]))]
 
         def build_rank_table(group_cols):
             r_agg = df_rank.groupby(group_cols, as_index=False).agg(粉量=('fans', 'sum'), 三充=('third_pay', 'sum'), 总客损=('customer_loss', 'sum'))
@@ -441,7 +451,7 @@ else:
             r_agg.insert(0, '排名', range(1, len(r_agg) + 1))
             return r_agg[['排名'] + group_cols + ['粉量', '总客损', '三单客损', '倍数']]
 
-        st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
+        st.caption(f"📌 当前【{rank_period}】（截止北京时间 {bj_today_str}）上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
         st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
         render_native_fast_table(build_rank_table(['channel']), max_rows=1000, tbl_id="tab4_ch")
 
@@ -500,7 +510,7 @@ else:
                                 st.rerun()
 
                 if "messages" not in st.session_state:
-                    st.session_state.messages = [{"role": "assistant", "content": f"你好！已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。按住窗口**左上角 `↖` 可自由缩放**！"}]
+                    st.session_state.messages = [{"role": "assistant", "content": f"你好！当前北京时间 **{bj_clock_str}**，已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。按住窗口**左上角 `↖` 可自由缩放**！"}]
 
                 chat_box = st.container(height=280)
                 for msg in st.session_state.messages:
@@ -552,7 +562,7 @@ else:
 
                                 mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
                                 sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)，大首充/大三充指年龄大于23岁(24岁及以上)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
-                                ctx = f"粉单价：{fan_price} | 最新日期：{latest_date.strftime('%Y-%m-%d')}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
+                                ctx = f"粉单价：{fan_price} | 当前北京时间：{bj_clock_str}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
 
                                 res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
                                 reply = res.choices[0].message.content
