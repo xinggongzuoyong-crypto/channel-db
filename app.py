@@ -337,129 +337,165 @@ else:
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
         return res.data if res.data else []
 
-    if "ai_win_open" not in st.session_state:
-        st.session_state.ai_win_open = True
-
     @st.fragment
     def render_floating_ai_widget():
         memories = get_ai_memories()
-        if not st.session_state.ai_win_open:
-            st.markdown('<div class="ai-min-btn"></div>', unsafe_allow_html=True)
-            if st.button("💬 展开 AI 客服", key="open_ai_btn", type="primary"):
-                st.session_state.ai_win_open = True
-                st.rerun()
-        else:
-            st.markdown('<div class="ai-win-anchor"></div>', unsafe_allow_html=True)
-            with st.container(border=True):
-                h1, h2, h3 = st.columns([5.8, 2.2, 2.0])
-                with h1:
-                    st.markdown("**🤖 智能助手** *(可拖动/缩放)*")
-                with h2:
-                    if st.button("清空", key="clear_chat_btn", use_container_width=True):
-                        st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！已加载 {len(memories)} 条团队经验。"}]
-                        st.rerun()
-                with h3:
-                    if st.button("➖ 缩小", key="min_ai_btn", use_container_width=True):
-                        st.session_state.ai_win_open = False
-                        st.rerun()
+        st.markdown('<div class="ai-win-anchor"></div>', unsafe_allow_html=True)
+        with st.container(border=True):
+            h1, h2, h3 = st.columns([5.8, 2.2, 2.0])
+            with h1:
+                st.markdown("**🤖 智能助手** *(拖动标题移动)*")
+            with h2:
+                if st.button("清空", key="clear_chat_btn", use_container_width=True):
+                    st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！已加载 {len(memories)} 条团队经验。"}]
+                    st.rerun()
+            with h3:
+                st.markdown('<button id="js-min-ai-btn" style="width:100%; height:36px; border:1px solid #d0d7de; border-radius:8px; background:#f6f8fa; cursor:pointer; font-size:13px; font-weight:500;">➖ 缩小</button>', unsafe_allow_html=True)
 
-                with st.expander(f"🧠 团队经验库 ({len(memories)}条)", expanded=False):
-                    new_rule = st.text_input("输入新经验让 AI 永久记住：", placeholder="例如：三单客损超4500预警停量", key="teach_ai_input")
-                    if st.button("➕ 永久记住此经验", use_container_width=True):
-                        if new_rule.strip():
-                            supabase.table("ai_memory").insert({"rule_text": new_rule.strip()}).execute()
+            with st.expander(f"🧠 团队经验库 ({len(memories)}条)", expanded=False):
+                new_rule = st.text_input("输入新经验让 AI 永久记住：", placeholder="例如：三单客损超4500预警停量", key="teach_ai_input")
+                if st.button("➕ 永久记住此经验", use_container_width=True):
+                    if new_rule.strip():
+                        supabase.table("ai_memory").insert({"rule_text": new_rule.strip()}).execute()
+                        get_ai_memories.clear()
+                        st.rerun()
+                if memories:
+                    for m in memories:
+                        mc1, mc2 = st.columns([8.5, 1.5])
+                        mc1.caption(f"• {m['rule_text']}")
+                        if mc2.button("×", key=f"del_mem_{m['id']}"):
+                            supabase.table("ai_memory").delete().eq("id", m["id"]).execute()
                             get_ai_memories.clear()
                             st.rerun()
-                    if memories:
-                        for m in memories:
-                            mc1, mc2 = st.columns([8.5, 1.5])
-                            mc1.caption(f"• {m['rule_text']}")
-                            if mc2.button("×", key=f"del_mem_{m['id']}"):
-                                supabase.table("ai_memory").delete().eq("id", m["id"]).execute()
-                                get_ai_memories.clear()
-                                st.rerun()
 
-                if "messages" not in st.session_state:
-                    st.session_state.messages = [{"role": "assistant", "content": f"你好！已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。点表格任意处我都不会消失，只有点右上角【➖ 缩小】才会收起！"}]
+            if "messages" not in st.session_state:
+                st.session_state.messages = [{"role": "assistant", "content": f"你好！已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。按住窗口**左上角 `↖` 可自由缩放**，点右上角**【➖ 缩小】秒收起不加载**！"}]
 
-                chat_box = st.container(height=280)
-                for msg in st.session_state.messages:
-                    chat_box.chat_message(msg["role"]).write(msg["content"])
+            chat_box = st.container(height=280)
+            for msg in st.session_state.messages:
+                chat_box.chat_message(msg["role"]).write(msg["content"])
 
-                if prompt := st.chat_input("提问分析，或输入【记住：...】教我", key="float_ai_input"):
-                    st.session_state.messages.append({"role": "user", "content": prompt})
-                    chat_box.chat_message("user").write(prompt)
+            if prompt := st.chat_input("提问分析，或输入【记住：...】教我", key="float_ai_input"):
+                st.session_state.messages.append({"role": "user", "content": prompt})
+                chat_box.chat_message("user").write(prompt)
 
-                    if prompt.strip().startswith(("记住", "学习", "规则")):
-                        clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
-                        if clean_rule:
-                            supabase.table("ai_memory").insert({"rule_text": clean_rule}).execute()
-                            get_ai_memories.clear()
-                            reply = f"✅ **已永久学习并同步给全团队！**\n经验：**“{clean_rule}”**"
-                            chat_box.chat_message("assistant").write(reply)
+                if prompt.strip().startswith(("记住", "学习", "规则")):
+                    clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
+                    if clean_rule:
+                        supabase.table("ai_memory").insert({"rule_text": clean_rule}).execute()
+                        get_ai_memories.clear()
+                        reply = f"✅ **已永久学习并同步给全团队！**\n经验：**“{clean_rule}”**"
+                        chat_box.chat_message("assistant").write(reply)
+                        st.session_state.messages.append({"role": "assistant", "content": reply})
+                        st.rerun()
+
+                with chat_box.chat_message("assistant"):
+                    with st.spinner("分析中..."):
+                        try:
+                            b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
+                            m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
+                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
+
+                            df_today = df[df['record_date'] == latest_date]
+                            df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
+                            df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
+                            s_today = f"日期:{latest_date.strftime('%Y-%m-%d')}, 进粉:{int(df_today['fans'].sum())}, 客损:{round(float(df_today['customer_loss'].sum()),1)}, 资源费:{int(df_today['fans'].sum()*fan_price)}"
+                            s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
+                            s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
+                            s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
+
+                            mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
+                            sys_instruction = f"你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
+                            ctx = f"粉单价：{fan_price}\n【大盘总计】：今天({s_today}) | 近3天({s_3d}) | 近7天({s_7d}) | 全部({s_all})\n【今日({latest_date.strftime('%Y-%m-%d')})明细】：\n{daily_summary[daily_summary['当天日期']==latest_date.strftime('%Y-%m-%d')][['channel','operator_name','method','进粉','三充','客损','资源费','三单客损','预估资源倍数']].head(30).to_csv(index=False)}\n【当前周期({period})渠道明细】：\n{channel_summary.to_csv(index=False)}"
+                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
+                            reply = res.choices[0].message.content
+                            st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
-                            st.rerun()
-
-                    with chat_box.chat_message("assistant"):
-                        with st.spinner("分析中..."):
-                            try:
-                                b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
-                                m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
-                                client = OpenAI(api_key=ai_api_key, base_url=b_url)
-
-                                df_today = df[df['record_date'] == latest_date]
-                                df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
-                                df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
-                                s_today = f"日期:{latest_date.strftime('%Y-%m-%d')}, 进粉:{int(df_today['fans'].sum())}, 客损:{round(float(df_today['customer_loss'].sum()),1)}, 资源费:{int(df_today['fans'].sum()*fan_price)}"
-                                s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
-                                s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
-                                s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
-
-                                mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
-                                sys_instruction = f"你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
-                                ctx = f"粉单价：{fan_price}\n【大盘总计】：今天({s_today}) | 近3天({s_3d}) | 近7天({s_7d}) | 全部({s_all})\n【今日({latest_date.strftime('%Y-%m-%d')})明细】：\n{daily_summary[daily_summary['当天日期']==latest_date.strftime('%Y-%m-%d')][['channel','operator_name','method','进粉','三充','客损','资源费','三单客损','预估资源倍数']].head(30).to_csv(index=False)}\n【当前周期({period})渠道明细】：\n{channel_summary.to_csv(index=False)}"
-                                res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
-                                reply = res.choices[0].message.content
-                                st.write(reply)
-                                st.session_state.messages.append({"role": "assistant", "content": reply})
-                            except Exception as e:
-                                st.error(f"调用出错：{e}")
+                        except Exception as e:
+                            st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
-
     st.components.v1.html("""
     <script>
     (function() {
         const doc = window.parent.document;
         setInterval(() => {
-            // 最小化按钮悬浮右下角
-            const minMarker = doc.querySelector('.ai-min-btn');
-            if (minMarker) {
-                const btnWrap = minMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
-                if (btnWrap && !btnWrap.dataset.styled) {
-                    btnWrap.dataset.styled = "true";
-                    Object.assign(btnWrap.style, {
-                        position: "fixed", bottom: "48px", right: "24px", zIndex: "99999", width: "auto"
-                    });
-                }
+            let openPill = doc.getElementById('js-open-ai-pill');
+            if (!openPill) {
+                openPill = doc.createElement('button');
+                openPill.id = 'js-open-ai-pill';
+                openPill.innerHTML = '💬 展开 AI 客服';
+                Object.assign(openPill.style, {
+                    position: 'fixed', bottom: '48px', right: '24px', zIndex: '99999',
+                    background: 'linear-gradient(135deg, #1f77b4, #0d47a1)', color: 'white',
+                    border: 'none', borderRadius: '50px', padding: '10px 22px',
+                    boxShadow: '0 4px 16px rgba(31, 119, 180, 0.45)', fontWeight: 'bold',
+                    fontSize: '14px', cursor: 'pointer', display: 'none'
+                });
+                doc.body.appendChild(openPill);
+                openPill.onclick = () => {
+                    const box = doc.querySelector('.ai-floating-box');
+                    if (box) box.style.display = 'flex';
+                    openPill.style.display = 'none';
+                };
             }
-            // 常驻悬浮聊天窗口：默认固定右下角，按顶部可全屏拖动，按右下角可自由拉大缩小
+
             const winMarker = doc.querySelector('.ai-win-anchor');
             if (winMarker) {
                 const winBox = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
                 if (winBox && !winBox.dataset.floatReady) {
                     winBox.dataset.floatReady = "true";
+                    winBox.classList.add('ai-floating-box');
                     Object.assign(winBox.style, {
                         position: "fixed", bottom: "48px", right: "24px", zIndex: "99999",
-                        width: "400px", minWidth: "310px", minHeight: "360px", maxWidth: "95vw", maxHeight: "90vh",
-                        backgroundColor: "#ffffff", borderRadius: "12px",
-                        boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
-                        resize: "both", overflow: "auto"
+                        width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
+                        maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
+                        borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
+                        display: "flex", flexDirection: "column", overflow: "hidden", paddingTop: "14px"
                     });
+
+                    const innerStack = winBox.querySelector('div[data-testid="stVerticalBlock"]');
+                    if (innerStack) {
+                        innerStack.style.height = "100%";
+                        innerStack.style.display = "flex";
+                        innerStack.style.flexDirection = "column";
+                        const scrollMsgBox = innerStack.querySelector('div[data-testid="stVerticalBlockBorderWrapper"] > div > div[style*="overflow"]');
+                        if (scrollMsgBox) {
+                            scrollMsgBox.style.height = "auto";
+                            scrollMsgBox.style.flex = "1 1 auto";
+                            scrollMsgBox.style.maxHeight = "none";
+                        }
+                    }
+
+                    const resizeHandle = doc.createElement('div');
+                    resizeHandle.innerHTML = '↖';
+                    resizeHandle.title = '按住左上角可自由扩大/缩小窗口';
+                    Object.assign(resizeHandle.style, {
+                        position: 'absolute', top: '2px', left: '4px', width: '22px', height: '22px',
+                        cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '15px',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10',
+                        userSelect: 'none'
+                    });
+                    winBox.appendChild(resizeHandle);
+
+                    let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
+                    resizeHandle.addEventListener("mousedown", (e) => {
+                        resizing = true;
+                        const rect = winBox.getBoundingClientRect();
+                        winBox.style.left = rect.left + "px";
+                        winBox.style.top = rect.top + "px";
+                        winBox.style.right = "auto";
+                        winBox.style.bottom = "auto";
+                        rStartX = e.clientX; rStartY = e.clientY;
+                        rOrigW = rect.width; rOrigH = rect.height;
+                        rOrigLeft = rect.left; rOrigTop = rect.top;
+                        e.preventDefault(); e.stopPropagation();
+                    });
+
                     const headerBar = winBox.querySelector('div[data-testid="stHorizontalBlock"]');
+                    let dragging = false, sx, sy, ol, ot;
                     if (headerBar) {
                         headerBar.style.cursor = "move";
-                        let dragging = false, sx, sy, ol, ot;
                         headerBar.addEventListener("mousedown", (e) => {
                             if (e.target.closest("button")) return;
                             dragging = true;
@@ -471,12 +507,31 @@ else:
                             sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top;
                             e.preventDefault();
                         });
-                        doc.addEventListener("mousemove", (e) => {
-                            if (!dragging) return;
+                    }
+
+                    doc.addEventListener("mousemove", (e) => {
+                        if (resizing) {
+                            const dx = rStartX - e.clientX;
+                            const dy = rStartY - e.clientY;
+                            const newW = Math.max(320, rOrigW + dx);
+                            const newH = Math.max(360, rOrigH + dy);
+                            winBox.style.width = newW + "px";
+                            winBox.style.height = newH + "px";
+                            winBox.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
+                            winBox.style.top = (rOrigTop - (newH - rOrigH)) + "px";
+                        } else if (dragging) {
                             winBox.style.left = (ol + e.clientX - sx) + "px";
                             winBox.style.top = (ot + e.clientY - sy) + "px";
-                        });
-                        doc.addEventListener("mouseup", () => { dragging = false; });
+                        }
+                    });
+                    doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
+
+                    const minBtn = doc.getElementById('js-min-ai-btn');
+                    if (minBtn) {
+                        minBtn.onclick = () => {
+                            winBox.style.display = 'none';
+                            openPill.style.display = 'block';
+                        };
                     }
                 }
             }
