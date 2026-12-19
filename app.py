@@ -759,3 +759,90 @@ else:
                                 st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
+    st.components.v1.html("""
+    <script>
+    (function() {
+        const doc = window.parent.document;
+        setInterval(() => {
+            doc.querySelectorAll('button, a, div').forEach(el => {
+                if (el.innerText && el.innerText.trim() === 'Manage app') {
+                    const badge = el.closest('div[class*="viewerBadge"]') || el.parentElement;
+                    if (badge) badge.style.display = 'none';
+                }
+            });
+            const winMarker = doc.querySelector('.ai-win-anchor');
+            if (winMarker) {
+                const targetEl = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
+                if (targetEl && !targetEl.dataset.floatReady) {
+                    targetEl.dataset.floatReady = "true";
+                    const isBtnOnly = targetEl.querySelector('button') && !targetEl.querySelector('textarea');
+                    if (isBtnOnly) {
+                        Object.assign(targetEl.style, {
+                            position: "fixed", bottom: "18px", right: "24px", zIndex: "99999", width: "auto"
+                        });
+                    } else {
+                        Object.assign(targetEl.style, {
+                            position: "fixed", bottom: "18px", right: "24px", zIndex: "99999",
+                            width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
+                            maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
+                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
+                            overflow: "hidden", paddingTop: "14px"
+                        });
+                        const syncInnerHeight = (boxHeight) => {
+                            targetEl.querySelectorAll('div').forEach(d => {
+                                if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== targetEl) {
+                                    const targetH = Math.max(150, boxHeight - 175);
+                                    d.style.height = targetH + "px"; d.style.maxHeight = targetH + "px";
+                                }
+                            });
+                        };
+                        syncInnerHeight(480);
+                        const resizeHandle = doc.createElement('div');
+                        resizeHandle.innerHTML = '↖';
+                        Object.assign(resizeHandle.style, {
+                            position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
+                            cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10', userSelect: 'none'
+                        });
+                        targetEl.appendChild(resizeHandle);
+                        let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
+                        resizeHandle.addEventListener("mousedown", (e) => {
+                            resizing = true; const rect = targetEl.getBoundingClientRect();
+                            targetEl.style.left = rect.left + "px"; targetEl.style.top = rect.top + "px";
+                            targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
+                            rStartX = e.clientX; rStartY = e.clientY; rOrigW = rect.width; rOrigH = rect.height;
+                            rOrigLeft = rect.left; rOrigTop = rect.top; e.preventDefault(); e.stopPropagation();
+                        });
+                        const headerBar = targetEl.querySelector('div[data-testid="stHorizontalBlock"]');
+                        let dragging = false, sx, sy, ol, ot;
+                        if (headerBar) {
+                            headerBar.style.cursor = "move";
+                            headerBar.addEventListener("mousedown", (e) => {
+                                if (e.target.closest("button")) return;
+                                dragging = true; const r = targetEl.getBoundingClientRect();
+                                targetEl.style.left = r.left + "px"; targetEl.style.top = r.top + "px";
+                                targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
+                                sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top; e.preventDefault();
+                            });
+                        }
+                        doc.addEventListener("mousemove", (e) => {
+                            if (resizing) {
+                                const newW = Math.max(320, rOrigW + (rStartX - e.clientX));
+                                const newH = Math.max(360, rOrigH + (rStartY - e.clientY));
+                                targetEl.style.width = newW + "px"; targetEl.style.height = newH + "px";
+                                targetEl.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
+                                targetEl.style.top = (rOrigTop - (newH - rOrigH)) + "px";
+                                syncInnerHeight(newH);
+                            } else if (dragging) {
+                                targetEl.style.left = (ol + e.clientX - sx) + "px";
+                                targetEl.style.top = (ot + e.clientY - sy) + "px";
+                            }
+                        });
+                        doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
+                    }
+                }
+            }
+        }, 300);
+    })();
+    </script>
+    """, height=0, width=0)
