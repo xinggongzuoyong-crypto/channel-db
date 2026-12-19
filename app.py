@@ -173,7 +173,7 @@ with st.sidebar:
     st.markdown("**📑 功能导航**")
     view_tab = st.radio(
         "功能导航",
-        ["📊 渠道-打手-姿势数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🧮 排粉模拟器"],
+        ["📊 每日数据统计表", "🏆 粉商汇总", "🏅 倍数排行榜", "🧮 排粉模拟器"],
         label_visibility="collapsed"
     )
 
@@ -561,7 +561,8 @@ if df.empty:
 else:
     df, bj_today_dt, daily_summary = prepare_clean_df(df, fan_price, bj_today_str)
 
-    if view_tab == "📊 渠道-打手-姿势数据":
+    if view_tab == "📊 每日数据统计表":
+
         quick_range = st.radio(
             "⏱️ 快捷时间范围：",
             ["当天数据", "近3天", "近7天", "近15天", "近30天", "当月", "全部历史", "自选多日"],
@@ -640,7 +641,8 @@ else:
             ch_daily = group_and_calc(sub_ch, ['当天日期', 'channel'], fan_price).sort_values(by=['当天日期', '客损'], ascending=[False, False])
             render_native_fast_table(ch_daily, max_rows=2000, tbl_id="tab3_daily")
 
-    elif view_tab == "🏅 资源排行榜":
+    elif view_tab == "🏅 倍数排行榜":
+
         rank_period = st.radio("📊 选择排行榜周期（严格按北京时间计算）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
         days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
         min_fans_map = {"近30天排行": 2000, "15天排行": 1000, "7天排行": 500, "3天排行": 1}
