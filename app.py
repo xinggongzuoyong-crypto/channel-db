@@ -288,7 +288,7 @@ else:
     detail_summary = calc_summary(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
     daily_summary = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🤖 AI 数据分析客服"])
+    tab1, tab2, tab3, tab4 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜"])
     
     @st.fragment
     def render_tab1():
@@ -356,25 +356,66 @@ else:
     with tab2: render_tab2()
     with tab3: render_fast_excel_table(channel_summary, "ag_channel", enable_pagination=False)
     with tab4: render_tab4()
-    with tab5:
-        if "messages" not in st.session_state:
-            st.session_state.messages = [{"role": "assistant", "content": f"你好！我已接入 Groq 高速免费大模型，并读取了全部累计数据（当前平均粉单价：{fan_price}）。随时向我提问！"}]
-        chat_container = st.container(height=420)
-        for msg in st.session_state.messages:
-            chat_container.chat_message(msg["role"]).write(msg["content"])
-        if prompt := st.chat_input("向 AI 提问分析数据..."):
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            chat_container.chat_message("user").write(prompt)
-            with chat_container.chat_message("assistant"):
-                with st.spinner("正在深度分析数据..."):
-                    try:
-                        b_url = ("https://api." + "https://groq.com") if "Groq" in ai_provider else (("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://api." + "https://openai.com"))
-                        m_name = "llama-3.3-70b-versatile" if "Groq" in ai_provider else ("deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini")
-                        client = OpenAI(api_key=ai_api_key, base_url=b_url)
-                        ctx = f"周期：{period} | 粉单价：{fan_price}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势】：\n{detail_summary.head(50).to_markdown(index=False)}"
-                        res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。指标：资源费=进粉*粉单价，预计三单成本=资源费/三充，预估资源倍数=客损/资源费。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
-                        reply = res.choices[0].message.content
-                        st.write(reply)
-                        st.session_state.messages.append({"role": "assistant", "content": reply})
-                    except Exception as e:
-                        st.error(f"AI 调用出错：{e}")
+
+    st.markdown("""
+    <style>
+        div[data-testid="stPopover"]:has(button p:contains("AI 客服")) {
+            position: fixed !important;
+            bottom: 48px !important;
+            right: 24px !important;
+            z-index: 99999 !important;
+        }
+        div[data-testid="stPopover"]:has(button p:contains("AI 客服")) > div > button {
+            background: linear-gradient(135deg, #1f77b4, #0d47a1) !important;
+            color: white !important;
+            border: none !important;
+            border-radius: 50px !important;
+            padding: 10px 20px !important;
+            box-shadow: 0 4px 16px rgba(31, 119, 180, 0.45) !important;
+            font-weight: bold !important;
+        }
+        div[data-testid="stPopoverBody"] {
+            width: 390px !important;
+            max-width: 90vw !important;
+            border-radius: 12px !important;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.18) !important;
+        }
+    </style>
+    """, unsafe_allow_html=True)
+
+    @st.fragment
+    def render_floating_ai_widget():
+        with st.popover("💬 AI 客服"):
+            h_col1, h_col2 = st.columns([7, 3])
+            with h_col1:
+                st.markdown("**🤖 智能数据分析助手**（仅自己可见）")
+            with h_col2:
+                if st.button("清空对话", key="clear_chat_btn", use_container_width=True):
+                    st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！当前平均粉单价：{fan_price}，请随时提问。"}]
+                    st.rerun()
+
+            if "messages" not in st.session_state:
+                st.session_state.messages = [{"role": "assistant", "content": f"你好！我是你的专属数据分析师（对话仅自己可见，与他人完全隔离）。当前平均粉单价：**{fan_price}**，你可以直接问我渠道、打手或排行榜表现！"}]
+
+            chat_box = st.container(height=340)
+            for msg in st.session_state.messages:
+                chat_box.chat_message(msg["role"]).write(msg["content"])
+
+            if prompt := st.chat_input("输入问题，例如：哪个渠道倍数最高？", key="float_ai_input"):
+                st.session_state.messages.append({"role": "user", "content": prompt})
+                chat_box.chat_message("user").write(prompt)
+                with chat_box.chat_message("assistant"):
+                    with st.spinner("分析中..."):
+                        try:
+                            b_url = ("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else (("https://api." + "deepseek" + ".com") if ai_provider == "DeepSeek" else ("https://api." + "openai" + ".com/v1"))
+                            m_name = "llama-3.3-70b-versatile" if "Groq" in ai_provider else ("deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini")
+                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
+                            ctx = f"周期：{period} | 粉单价：{fan_price}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势】：\n{detail_summary.head(40).to_markdown(index=False)}"
+                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。指标：资源费=进粉*粉单价，预计三单成本=资源费/三充，预估资源倍数=客损/资源费。回答简洁精准。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
+                            reply = res.choices[0].message.content
+                            st.write(reply)
+                         st.session_state.messages.append({"role": "assistant", "content": reply})
+                     except Exception as e:
+                         st.error(f"调用出错：{e}")
+
+ render_floating_ai_widget()
