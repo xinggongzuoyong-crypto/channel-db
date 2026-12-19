@@ -3,6 +3,7 @@ import pandas as pd
 from supabase import create_client
 from datetime import timedelta
 from openai import OpenAI
+from sync import run_sync
 
 SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
@@ -10,6 +11,34 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 st.set_page_config(page_title="渠道投放智能分析 & AI客服", layout="wide")
 st.title("📊 渠道投放数据中心 & AI 数据分析客服")
+
+# 首页顶部：谷歌在线表格直连设置（换月直接在这里粘贴新链接）
+with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动更新 · 换月直接在此更换新链接）", expanded=True):
+    curr_cfg = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
+    saved_url = curr_cfg.data[0]["sheet_url"] if curr_cfg.data else ""
+    col_u1, col_u2, col_u3 = st.columns([6.5, 1.7, 1.8])
+    with col_u1:
+        new_url = st.text_input("当月谷歌表格链接：", value=saved_url, label_visibility="collapsed", placeholder="在此粘贴当月谷歌表格链接（需将共享权限设为：知道链接的所有人可查看）")
+    with col_u2:
+        if st.button("💾 保存新链接", use_container_width=True):
+            supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
+            st.success("✅ 链接已保存！云端每15分钟将自动同步此表。")
+    with col_u3:
+        if st.button("🔄 立即手动同步", type="primary", use_container_width=True):
+            if not new_url.strip():
+                st.warning("请先输入谷歌表格链接！")
+            else:
+                supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
+                with st.spinner("正在读取整本谷歌表格所有分页..."):
+                    try:
+                        cnt, msg = run_sync(new_url.strip())
+                        if cnt > 0:
+                            st.success(f"✅ {msg}！共同步 {cnt} 条数据（已自动保留近2个月历史数据）")
+                            st.rerun()
+                        else:
+                            st.error(msg)
+                    except Exception as e:
+                        st.error(f"读取失败，请确认谷歌表格已开启【知道链接的所有人可查看】：{e}")
 
 def process_and_upload(rows_list):
     records = []
@@ -38,7 +67,7 @@ def process_and_upload(rows_list):
             val = str(row[i]).strip()
             return d if val in ["nan", "None", ""] else val
 
-        row_uid = f"{rec_date}_row_{row_idx}"
+        row_uid = f"{rec_date}_manual_row_{row_idx}"
         records.append({
             "record_date": rec_date, "return_date": rec_date, "op_id": row_uid,
             "card_key": c_str(8), "channel": c_str(9, "未知渠道"),
@@ -50,11 +79,11 @@ def process_and_upload(rows_list):
     return records
 
 with st.sidebar:
-    st.header("📥 1. 每日新增数据导入")
+    st.header("📥 1. 本地表格补充导入")
     upload_mode = st.radio("选择录入方式：", ["📁 上传 Excel / CSV", "📋 粘贴文本行"], horizontal=True)
 
     if upload_mode == "📁 上传 Excel / CSV":
-        uploaded_file = st.file_uploader("拖入每天的统计表 (.xlsx / .csv)", type=["xlsx", "xls", "csv"])
+        uploaded_file = st.file_uploader("拖入统计表 (.xlsx / .csv)", type=["xlsx", "xls", "csv"])
         if uploaded_file is not None:
             if st.button("🚀 一键导入并累加数据", type="primary", use_container_width=True):
                 try:
@@ -63,14 +92,14 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
-                        st.success(f"✅ 成功累加导入 {len(records)} 条明细数据！")
+                        st.success(f"✅ 成功导入 {len(records)} 条明细数据！")
                         st.rerun()
                     else:
                         st.warning("⚠️ 未识别到有效数据，请检查表格格式。")
                 except Exception as e:
                     st.error(f"❌ 表格读取失败：{e}")
     else:
-        raw_text = st.text_area("直接从表格复制明细行粘贴到下方：", height=150)
+        raw_text = st.text_area("直接复制明细行粘贴到下方：", height=150)
         if st.button("🚀 提交并累加数据", type="primary", use_container_width=True):
             if raw_text.strip():
                 try:
@@ -79,7 +108,7 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
-                        st.success(f"✅ 成功累加导入 {len(records)} 条数据！")
+                        st.success(f"✅ 成功导入 {len(records)} 条数据！")
                         st.rerun()
                 except Exception as e:
                     st.error(f"❌ 解析失败：{e}")
@@ -125,11 +154,12 @@ df = pd.DataFrame(all_data)
 def render_selectable_table(target_df, table_key):
     show_df = target_df.copy()
     show_df.insert(0, "勾选统计", False)
+    summary_placeholder = st.empty()
+    # 去掉 height 限制，表格自动根据行数向下无限铺开，直接用网页滚动条滑动
     edited_df = st.data_editor(
         show_df,
         key=table_key,
         use_container_width=True,
-        height=560,
         hide_index=True,
         column_config={"勾选统计": st.column_config.CheckboxColumn("勾选", default=False, width="small")},
         disabled=[c for c in show_df.columns if c != "勾选统计"]
@@ -148,7 +178,7 @@ def render_selectable_table(target_df, table_key):
         dl_rate = round((s_dl / s_fans * 100), 2) if s_fans > 0 else 0.0
         p1_rate = round((s_p1 / s_dl * 100), 2) if s_dl > 0 else 0.0
         p3_loss = int(round(s_loss / s_p3)) if s_p3 > 0 else 0
-        st.info(
+        summary_placeholder.info(
             f"🧮 **已勾选 {len(selected)} 行合计** ｜ "
             f"进粉: **{s_fans}** | 下载: **{s_dl}** | 首充: **{s_p1}** | 一单: **{s_p2}** | "
             f"三充: **{s_p3}** | 四充: **{s_p4}** | 五充: **{s_p5}** | 六充: **{s_p6}** | "
@@ -156,13 +186,13 @@ def render_selectable_table(target_df, table_key):
         )
 
 if df.empty:
-    st.info("👋 云端数据库连接成功！请在左侧上传每日统计表，系统会按‘当天日期’自动累加并统计每日、近3天、近7天及总数据。")
+    st.info("👋 云端数据库连接成功！请在上方输入当月谷歌表格链接并点击【立即手动同步】，或在左侧上传本地 Excel 表格。")
 else:
     df['record_date'] = pd.to_datetime(df['record_date'])
     if 'fans' not in df.columns: df['fans'] = 0
     latest_date = df['record_date'].max()
 
-    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 提示：勾选表格左侧方框可自动计算所选行总和）")
+    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 勾选表格左侧方框可自动在上方计算所选行总和）")
     period = st.radio("⏱️ 选择统计周期（严格按【当天日期】筛选）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
     if period == "近3天总数据":
         df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
@@ -199,8 +229,8 @@ else:
 
     tab1, tab2, tab3, tab4 = st.tabs([
         "📅 每日渠道-打手-姿势数据",
-        "🎯 周期汇总(渠道-打手-姿势)",
-        "🏆 渠道总数据",
+        "🎯 渠道-打手-姿势周期总数据",
+        "🏆 渠道大盘总数据",
         "🤖 AI 数据分析客服"
     ])
     with tab1:
@@ -208,7 +238,7 @@ else:
         show_d = daily_summary if sel_ch_d == "全部渠道" else daily_summary[daily_summary['channel'] == sel_ch_d]
         render_selectable_table(show_d, "tbl_daily")
     with tab2:
-        sel_ch = st.selectbox("按渠道筛选周期数据：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
+        sel_ch = st.selectbox("按渠道筛选周期总数据：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
         show_df = detail_summary if sel_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_ch]
         render_selectable_table(show_df, "tbl_detail")
     with tab3:
@@ -237,7 +267,7 @@ else:
                             b_url = ("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://api." + "https://openai.com")
                             m_name = "deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini"
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
-                            ctx = f"周期：{period}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势明细】：\n{detail_summary.head(50).to_markdown(index=False)}\n【最近每日明细】：\n{daily_summary.head(40).to_markdown(index=False)}"
+                            ctx = f"周期：{period}\n【渠道大盘总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势明细】：\n{detail_summary.head(50).to_markdown(index=False)}\n【最近每日明细】：\n{daily_summary.head(40).to_markdown(index=False)}"
                             res = client.chat.completions.create(
                                 model=m_name,
                                 messages=[
