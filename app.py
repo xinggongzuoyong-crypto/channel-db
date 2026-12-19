@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import hashlib
 from supabase import create_client
 from datetime import timedelta, datetime
 from openai import OpenAI
@@ -12,9 +13,11 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 def get_bj_now():
     return datetime.utcnow() + timedelta(hours=8)
 
+def hash_pwd(pwd):
+    return hashlib.sha256(pwd.strip().encode("utf-8")).hexdigest()
+
 st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
 
-# 彻底隐藏右上角 Share/GitHub/菜单栏、右下角 Manage app 按钮，并优化侧边栏与主屏间距
 st.markdown("""
 <style>
     .block-container { padding-top: 1.0rem !important; padding-bottom: 3.5rem !important; max-width: 98% !important; }
@@ -32,6 +35,61 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# ================= 团队注册与登录门禁（邀请码：DLJT） =================
+if "logged_in_user" not in st.session_state:
+    st.session_state.logged_in_user = None
+
+if not st.session_state.logged_in_user:
+    st.markdown("<div style='height: 60px;'></div>", unsafe_allow_html=True)
+    _, auth_col, _ = st.columns([3.3, 3.4, 3.3])
+    with auth_col:
+        with st.container(border=True):
+            st.markdown("<h3 style='text-align:center; margin-bottom:4px;'>📊 渠道投放数据中心</h3>", unsafe_allow_html=True)
+            st.markdown("<p style='text-align:center; color:#64748b; font-size:13px; margin-bottom:18px;'>内部核心数据系统 · 请登录或凭专属邀请码注册</p>", unsafe_allow_html=True)
+            auth_tab1, auth_tab2 = st.tabs(["🔑 账号登录", "📝 邀请码注册"])
+
+            with auth_tab1:
+                login_u = st.text_input("用户名", placeholder="请输入您的用户名", key="login_user_input")
+                login_p = st.text_input("登录密码", type="password", placeholder="请输入登录密码", key="login_pwd_input")
+                if st.button("🚀 立即登录", type="primary", use_container_width=True, key="btn_do_login"):
+                    if not login_u.strip() or not login_p.strip():
+                        st.warning("请输入用户名和密码！")
+                    else:
+                        u_res = supabase.table("app_users").select("username, password_hash").eq("username", login_u.strip()).execute()
+                        if u_res.data and u_res.data[0]["password_hash"] == hash_pwd(login_p):
+                            st.session_state.logged_in_user = login_u.strip()
+                            st.rerun()
+                        else:
+                            st.error("❌ 用户名或密码错误！")
+
+            with auth_tab2:
+                reg_u = st.text_input("设置用户名", placeholder="例如：阿杰 / 小七", key="reg_user_input")
+                reg_p = st.text_input("设置登录密码", type="password", placeholder="请设置至少 4 位密码", key="reg_pwd_input")
+                reg_p2 = st.text_input("确认登录密码", type="password", placeholder="请再次输入密码", key="reg_pwd2_input")
+                reg_code = st.text_input("团队专属邀请码", placeholder="请输入内部邀请码", key="reg_code_input")
+                if st.button("✅ 验证邀请码并注册", type="primary", use_container_width=True, key="btn_do_reg"):
+                    if reg_code.strip() != "DLJT":
+                        st.error("❌ 邀请码错误！仅限持有有效邀请码的团队成员注册。")
+                    elif len(reg_u.strip()) < 2:
+                        st.warning("用户名至少需要 2 个字符！")
+                    elif len(reg_p.strip()) < 4:
+                        st.warning("密码至少需要 4 位！")
+                    elif reg_p.strip() != reg_p2.strip():
+                        st.error("❌ 两次输入的密码不一致！")
+                    else:
+                        exist = supabase.table("app_users").select("username").eq("username", reg_u.strip()).execute()
+                        if exist.data:
+                            st.error("⚠️ 该用户名已被注册，请更换一个用户名或直接登录！")
+                        else:
+                            supabase.table("app_users").insert({
+                                "username": reg_u.strip(),
+                                "password_hash": hash_pwd(reg_p),
+                                "created_at": get_bj_now().strftime("%Y-%m-%d %H:%M:%S")
+                            }).execute()
+                            st.session_state.logged_in_user = reg_u.strip()
+                            st.success("🎉 注册成功，正在进入系统...")
+                            st.rerun()
+    st.stop()
 @st.cache_data(ttl=900, show_spinner="正在加载最新数据...")
 def load_all_data():
     all_data = []
@@ -44,6 +102,7 @@ def load_all_data():
             break
         start_idx += 1000
     return pd.DataFrame(all_data)
+
 def process_and_upload(rows_list):
     records = []
     for row_idx, row in enumerate(rows_list):
@@ -96,6 +155,14 @@ bj_today_str = bj_now.strftime('%Y-%m-%d')
 bj_clock_str = bj_now.strftime('%Y-%m-%d %H:%M')
 with st.sidebar:
     st.markdown("### 📊 渠道投放数据中心")
+    u_c1, u_c2 = st.columns([6.5, 3.5])
+    with u_c1:
+        st.markdown(f"<div style='padding-top:6px; font-size:13px; color:#0f172a;'>👤 当前账号：<b>{st.session_state.logged_in_user}</b></div>", unsafe_allow_html=True)
+    with u_c2:
+        if st.button("退出", key="btn_logout", use_container_width=True):
+            st.session_state.logged_in_user = None
+            st.rerun()
+
     st.markdown(
         f"<div style='background:#f1f5f9; padding:8px 10px; border-radius:6px; font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;'>"
         f"🇨🇳 北京时间：<b>{bj_clock_str}</b><br>"
@@ -121,7 +188,6 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
-    # 底部折叠工具箱：日常收起保持侧边栏极简美观
     with st.expander("🔄 谷歌表格同步设置", expanded=False):
         @st.cache_data(ttl=300)
         def get_sheet_url_cached():
@@ -759,90 +825,3 @@ else:
                                 st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
-    st.components.v1.html("""
-    <script>
-    (function() {
-        const doc = window.parent.document;
-        setInterval(() => {
-            doc.querySelectorAll('button, a, div').forEach(el => {
-                if (el.innerText && el.innerText.trim() === 'Manage app') {
-                    const badge = el.closest('div[class*="viewerBadge"]') || el.parentElement;
-                    if (badge) badge.style.display = 'none';
-                }
-            });
-            const winMarker = doc.querySelector('.ai-win-anchor');
-            if (winMarker) {
-                const targetEl = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
-                if (targetEl && !targetEl.dataset.floatReady) {
-                    targetEl.dataset.floatReady = "true";
-                    const isBtnOnly = targetEl.querySelector('button') && !targetEl.querySelector('textarea');
-                    if (isBtnOnly) {
-                        Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "80px", right: "24px", zIndex: "99999", width: "auto"
-                        });
-                    } else {
-                        Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "80px", right: "24px", zIndex: "99999",
-                            width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
-                            maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
-                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
-                            overflow: "hidden", paddingTop: "14px"
-                        });
-                        const syncInnerHeight = (boxHeight) => {
-                            targetEl.querySelectorAll('div').forEach(d => {
-                                if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== targetEl) {
-                                    const targetH = Math.max(150, boxHeight - 175);
-                                    d.style.height = targetH + "px"; d.style.maxHeight = targetH + "px";
-                                }
-                            });
-                        };
-                        syncInnerHeight(480);
-                        const resizeHandle = doc.createElement('div');
-                        resizeHandle.innerHTML = '↖';
-                        Object.assign(resizeHandle.style, {
-                            position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
-                            cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10', userSelect: 'none'
-                        });
-                        targetEl.appendChild(resizeHandle);
-                        let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
-                        resizeHandle.addEventListener("mousedown", (e) => {
-                            resizing = true; const rect = targetEl.getBoundingClientRect();
-                            targetEl.style.left = rect.left + "px"; targetEl.style.top = rect.top + "px";
-                            targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
-                            rStartX = e.clientX; rStartY = e.clientY; rOrigW = rect.width; rOrigH = rect.height;
-                            rOrigLeft = rect.left; rOrigTop = rect.top; e.preventDefault(); e.stopPropagation();
-                        });
-                        const headerBar = targetEl.querySelector('div[data-testid="stHorizontalBlock"]');
-                        let dragging = false, sx, sy, ol, ot;
-                        if (headerBar) {
-                            headerBar.style.cursor = "move";
-                            headerBar.addEventListener("mousedown", (e) => {
-                                if (e.target.closest("button")) return;
-                                dragging = true; const r = targetEl.getBoundingClientRect();
-                                targetEl.style.left = r.left + "px"; targetEl.style.top = r.top + "px";
-                                targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
-                                sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top; e.preventDefault();
-                            });
-                        }
-                        doc.addEventListener("mousemove", (e) => {
-                            if (resizing) {
-                                const newW = Math.max(320, rOrigW + (rStartX - e.clientX));
-                                const newH = Math.max(360, rOrigH + (rStartY - e.clientY));
-                                targetEl.style.width = newW + "px"; targetEl.style.height = newH + "px";
-                                targetEl.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
-                                targetEl.style.top = (rOrigTop - (newH - rOrigH)) + "px";
-                                syncInnerHeight(newH);
-                            } else if (dragging) {
-                                targetEl.style.left = (ol + e.clientX - sx) + "px";
-                                targetEl.style.top = (ot + e.clientY - sy) + "px";
-                            }
-                        });
-                        doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
-                    }
-                }
-            }
-        }, 300);
-    })();
-    </script>
-    """, height=0, width=0)
