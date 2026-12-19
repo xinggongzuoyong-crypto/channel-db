@@ -115,7 +115,9 @@ def run_sync(sheet_url: str):
         return 0, f"在【{main_sheet}】中未解析到最近30天内的有效数据"
 
     supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+    # 彻底清理当前表格旧数据及所有不带 file_id 前缀的遗留历史脏数据
     supabase.table("channel_stats").delete().like("op_id", f"{file_id}_%").execute()
+    supabase.table("channel_stats").delete().not_.like("op_id", "%_%_%_%_%").execute()
     supabase.table("channel_stats").delete().lt("record_date", cutoff_str).execute()
 
     for i in range(0, len(records), 500):
