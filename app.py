@@ -558,24 +558,18 @@ else:
 
     elif view_tab == "🧮 排粉模拟器":
         st.markdown("#### 🧮 排粉模拟器（粘贴今日排粉组合，一键透视过去 3天 / 7天 / 15天 / 30天 历史表现）")
-        
-        # 1. 顶部整行放置周期多选与颜色提示
-        sel_windows = st.multiselect(
         sel_windows = st.multiselect(
             "选择要对比的历史周期（默认 3天、7天，可按需添加 15天/30天）：",
             ["3天", "7天", "15天", "30天"],
             default=["3天", "7天"],
             key="sim_win_sel"
         )
-
         st.caption("🎨 表头颜色分区提示：🔵**3天** ｜ 🟢**7天** ｜ 🟡**15天** ｜ 🟣**30天**，不限粘贴条数，粘贴后点击下方蓝色按钮即可出表。")
 
-        # 2. 全宽加高超大输入框（支持粘贴几百上千条）
         def clear_sim_callback():
             st.session_state["sim_paste_box"] = ""
             st.session_state["sim_active_text"] = ""
 
-        # 2. 全宽加高超大输入框（支持粘贴几百上千条）
         sim_raw = st.text_area(
             "直接从表格复制【渠道  打手  姿势】三列粘贴到下方（支持 Tab 分隔或空格分隔，每行一组）：",
             height=260,
@@ -583,13 +577,11 @@ else:
             key="sim_paste_box"
         )
 
-        # 3. 醒目的搜索按钮 + 清空按钮
         b_col1, b_col2, b_col3 = st.columns([2.5, 1.5, 6.0])
         with b_col1:
             run_sim_btn = st.button("🔍 开始匹配搜索", type="primary", use_container_width=True, key="run_sim_search")
         with b_col2:
             st.button("🗑️ 清空重贴", use_container_width=True, key="clear_sim_box", on_click=clear_sim_callback)
-
 
         if run_sim_btn:
             st.session_state["sim_active_text"] = sim_raw
@@ -642,10 +634,10 @@ else:
                         f"三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}** ｜ 资源倍数 **{smult}**"
                     )
 
-
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim")
                 for line_info in tot_summaries:
                     st.info(line_info)
+
 
     @st.cache_data(ttl=60)
     def get_ai_memories():
