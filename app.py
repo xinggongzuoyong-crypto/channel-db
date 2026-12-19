@@ -149,6 +149,8 @@ with st.sidebar:
                 st.rerun()
 df = load_all_data()
 
+df = load_all_data()
+
 def render_fast_excel_table(target_df, key_name, enable_pagination=False):
     display_df = target_df.rename(columns={
         "channel": "渠道",
@@ -156,10 +158,23 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         "method": "姿势"
     })
     gb = GridOptionsBuilder.from_dataframe(display_df)
-    gb.configure_default_column(resizable=True, sortable=True, filter=False, minWidth=80)
+    # 彻底关闭表头菜单和筛选图标，缩小最小列宽使全部列自适应一屏显示
+    gb.configure_default_column(
+        resizable=True,
+        sortable=True,
+        filter=False,
+        suppressMenu=True,
+        minWidth=42,
+        flex=1
+    )
+    # 文本列稍宽一点，数字列紧凑自适应
+    for col_name in ["渠道", "打手", "姿势", "当天日期"]:
+        if col_name in display_df.columns:
+            gb.configure_column(col_name, minWidth=75, flex=1.4)
     
     grid_opts = {
         "enableRangeSelection": True,
+        "suppressMenuHide": True,
         "localeText": {
             "sum": "总和", "avg": "平均", "count": "计数", "min": "最小", "max": "最大",
             "totalRows": "总行数", "totalAndFilteredRows": "行数", "page": "页",
