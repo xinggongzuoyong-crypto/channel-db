@@ -76,7 +76,12 @@ def process_and_upload(rows_list):
             "sixth_pay": clean_int(21),
             "customer_loss": clean_float(22)
         })
-    return records
+        })
+    # 同一批次导入多天数据时，自动按 op_id 保留最新日期（record_date最大）的那一条
+    dedup_dict = {}
+    for r in sorted(records, key=lambda x: x["record_date"]):
+        dedup_dict[r["op_id"]] = r
+    return list(dedup_dict.values())
 
 # ----------------- 侧边栏：文件导入 / 粘贴录入 & AI配置 -----------------
 with st.sidebar:
