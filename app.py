@@ -27,7 +27,6 @@ st.markdown("""
     div[class*="viewerBadge_container"] {
         display: none !important; visibility: hidden !important;
     }
-
     section[data-testid="stSidebar"] > div:first-child { padding-top: 1.2rem !important; }
     section[data-testid="stSidebar"] div[role="radiogroup"] label {
         padding: 6px 10px; border-radius: 6px; margin-bottom: 2px; transition: background 0.15s;
@@ -174,13 +173,12 @@ with st.sidebar:
     st.markdown("**📑 功能导航**")
     view_tab = st.radio(
         "功能导航",
-        ["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🧮 排粉模拟器"],
+        ["📊 渠道-打手-姿势数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🧮 排粉模拟器"],
         label_visibility="collapsed"
     )
 
     st.divider()
     st.markdown("**⚙️ 统计参数**")
-    period = st.radio("统计周期（按北京时间）：", ["全部历史总数据", "本月总数据", "近3天总数据", "近7天总数据", "近30天总数据"], horizontal=False)
     fan_price = st.number_input("💰 平均粉单价（永久保存）：", min_value=0.0, value=saved_fp, step=0.5, format="%.2f")
     if abs(fan_price - saved_fp) > 1e-6:
         supabase.table("app_config").upsert({"id": 1, "fan_price": float(fan_price)}).execute()
@@ -278,63 +276,39 @@ with st.sidebar:
                 if st.button("❌ 取消", use_container_width=True):
                     st.session_state.confirm_clear_mode = False
                     st.rerun()
-@st.cache_data(ttl=900)
-def compute_all_tables(_df, period_str, f_price, bj_today_str):
-    _df = _df.copy()
-    _df['record_date'] = pd.to_datetime(_df['record_date'])
-    bj_today_dt = pd.to_datetime(bj_today_str)
-    _df = _df[_df['record_date'] <= bj_today_dt].copy()
+def add_fan_ratios(agg, f_price):
+    agg = agg.copy()
+    agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
+    agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
+    agg['大首充占比(%)'] = (agg['大首充'] / agg['首充'].replace(0, pd.NA) * 100).fillna(0).round(1)
+    agg['大三充占比(%)'] = (agg['大三充'] / agg['三充'].replace(0, pd.NA) * 100).fillna(0).round(1)
+    agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+    agg['资源费'] = (agg['进粉'] * f_price).round(0).astype(int)
+    agg['预计三单成本'] = (agg['资源费'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+    agg['预估资源倍数'] = (agg['客损'] / agg['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+    return agg
 
-    for col in ['fans', 'big_first_pay', 'big_third_pay']:
-        if col not in _df.columns:
-            _df[col] = 0
-    _df['当天日期'] = _df['record_date'].dt.strftime('%Y-%m-%d')
-
-    def add_ratios(agg):
-        agg = agg.copy()
-        agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['大首充占比(%)'] = (agg['大首充'] / agg['首充'].replace(0, pd.NA) * 100).fillna(0).round(1)
-        agg['大三充占比(%)'] = (agg['大三充'] / agg['三充'].replace(0, pd.NA) * 100).fillna(0).round(1)
-        agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-        agg['资源费'] = (agg['进粉'] * f_price).round(0).astype(int)
-        agg['预计三单成本'] = (agg['资源费'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-        agg['预估资源倍数'] = (agg['客损'] / agg['资源费'].replace(0, pd.NA)).fillna(0).round(1)
-        return agg
-
-    daily_base = _df.groupby(['当天日期', 'channel', 'operator_name', 'method'], as_index=False).agg(
+def group_and_calc(sub_df, g_cols, f_price):
+    agg = sub_df.groupby(g_cols, as_index=False).agg(
         进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
         大首充=('big_first_pay', 'sum'), 一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'),
         大三充=('big_third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
         五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
     )
-    daily_sum = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
+    return add_fan_ratios(agg, f_price)
 
-    if period_str == "本月总数据":
-        df_f = _df[_df['record_date'] >= bj_today_dt.replace(day=1)]
-    elif period_str == "近3天总数据":
-        df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=2))]
-    elif period_str == "近7天总数据":
-        df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=6))]
-    elif period_str == "近30天总数据":
-        df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=29))]
-    else:
-        df_f = _df
-
-    def calc_sum(g_cols):
-        agg = df_f.groupby(g_cols, as_index=False).agg(
-            进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
-            大首充=('big_first_pay', 'sum'), 一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'),
-            大三充=('big_third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
-            五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
-        )
-        return add_ratios(agg)
-
-    ch_sum = calc_sum(['channel']).sort_values(by='客损', ascending=False)
-    det_sum = calc_sum(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
-    ch_daily_sum = calc_sum(['当天日期', 'channel']).sort_values(by=['当天日期', '客损'], ascending=[False, False])
-    det_daily_sum = calc_sum(['当天日期', 'channel', 'operator_name', 'method']).sort_values(by=['当天日期', '客损'], ascending=[False, False])
-    return _df, bj_today_dt, daily_sum, det_sum, ch_sum, det_daily_sum, ch_daily_sum
+@st.cache_data(ttl=900)
+def prepare_clean_df(_df, f_price, bj_today_str):
+    _df = _df.copy()
+    _df['record_date'] = pd.to_datetime(_df['record_date'])
+    bj_today_dt = pd.to_datetime(bj_today_str)
+    _df = _df[_df['record_date'] <= bj_today_dt].copy()
+    for col in ['fans', 'big_first_pay', 'big_third_pay']:
+        if col not in _df.columns:
+            _df[col] = 0
+    _df['当天日期'] = _df['record_date'].dt.strftime('%Y-%m-%d')
+    daily_all = group_and_calc(_df, ['当天日期', 'channel', 'operator_name', 'method'], f_price).sort_values(by=['当天日期', '客损'], ascending=[False, False])
+    return _df, bj_today_dt, daily_all
 def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     rename_map = {
         "channel": "渠道", "operator_name": "打手", "method": "姿势",
@@ -585,54 +559,86 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
 if df.empty:
     st.info("👋 暂无数据！请点击左侧边栏底部【🔄 谷歌表格同步设置】粘贴表格链接并同步，或展开【📥 本地表格补充导入】上传 Excel。")
 else:
-    df, bj_today_dt, daily_summary, detail_summary, channel_summary, det_daily_summary, ch_daily_summary = compute_all_tables(df, period, fan_price, bj_today_str)
-    is_recent_multi = period in ["近3天总数据", "近7天总数据", "近30天总数据"]
+    df, bj_today_dt, daily_summary = prepare_clean_df(df, fan_price, bj_today_str)
 
-    if view_tab == "📅 每日渠道-打手-姿势数据":
-        f1, f2, f3 = st.columns(3)
-        date_opts = list(daily_summary['当天日期'].unique())
-        default_dt_list = [bj_today_str] + [d for d in date_opts if d != bj_today_str] + ["全部日期"] if bj_today_str in date_opts else (date_opts + ["全部日期"] if date_opts else ["全部日期"])
-        with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", default_dt_list, key="d_dt")
-        with f2: sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
+    if view_tab == "📊 渠道-打手-姿势数据":
+        quick_range = st.radio(
+            "⏱️ 快捷时间范围：",
+            ["当天数据", "近3天", "近7天", "近15天", "近30天", "当月", "全部历史", "自选多日"],
+            horizontal=True,
+            key="fan_quick_range"
+        )
+        all_dates_list = list(daily_summary['当天日期'].unique())
+        f1, f2, f3 = st.columns([3.6, 3.2, 3.2])
+        with f1:
+            if quick_range == "自选多日":
+                default_sel = [bj_today_str] if bj_today_str in all_dates_list else (all_dates_list[:1] if all_dates_list else [])
+                sel_multi_dates = st.multiselect("勾选任意多天日期（支持多选）：", all_dates_list, default=default_sel, key="d_multi_dt")
+            elif quick_range == "当天数据":
+                default_dt_list = [bj_today_str] + [d for d in all_dates_list if d != bj_today_str] if bj_today_str in all_dates_list else all_dates_list
+                sel_single_dt = st.selectbox("选择单日日期：", default_dt_list, key="d_single_dt")
+            else:
+                st.markdown(f"<div style='padding-top:28px; color:#1f77b4; font-weight:600; font-size:14px;'>📅 当前统计范围：{quick_range}（截止 {bj_today_str}）</div>", unsafe_allow_html=True)
+        with f2:
+            sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
         with f3:
             op_opts = daily_summary['operator_name'].unique() if sel_d_ch == "全部渠道" else daily_summary[daily_summary['channel'] == sel_d_ch]['operator_name'].unique()
             sel_d_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts), key="d_op")
-        show_d = daily_summary
-        if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
-        if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
-        if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
-        render_native_fast_table(show_d, max_rows=1000, tbl_id="tab1")
 
-    elif view_tab == "🎯 渠道-打手-姿势周期总数据":
-        f2_1, f2_2 = st.columns(2)
-        with f2_1: sel_p_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
-        with f2_2:
-            op_opts2 = detail_summary['operator_name'].unique() if sel_p_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_p_ch]['operator_name'].unique()
-            sel_p_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts2), key="p_op")
-        show_df = detail_summary
-        show_daily_df = det_daily_summary
-        if sel_p_ch != "全部渠道":
-            show_df = show_df[show_df['channel'] == sel_p_ch]
-            show_daily_df = show_daily_df[show_daily_df['channel'] == sel_p_ch]
-        if sel_p_op != "全部打手":
-            show_df = show_df[show_df['operator_name'] == sel_p_op]
-            show_daily_df = show_daily_df[show_daily_df['operator_name'] == sel_p_op]
-        if is_recent_multi:
-            st.markdown(f"#### 📊 {period}汇总")
-        render_native_fast_table(show_df, max_rows=1000, tbl_id="tab2")
-        if is_recent_multi:
+        sub_raw = df.copy()
+        if quick_range == "当天数据":
+            sub_raw = sub_raw[sub_raw['当天日期'] == sel_single_dt]
+        elif quick_range == "自选多日":
+            sub_raw = sub_raw[sub_raw['当天日期'].isin(sel_multi_dates)]
+        elif quick_range == "近3天":
+            sub_raw = sub_raw[sub_raw['record_date'] >= (bj_today_dt - timedelta(days=2))]
+        elif quick_range == "近7天":
+            sub_raw = sub_raw[sub_raw['record_date'] >= (bj_today_dt - timedelta(days=6))]
+        elif quick_range == "近15天":
+            sub_raw = sub_raw[sub_raw['record_date'] >= (bj_today_dt - timedelta(days=14))]
+        elif quick_range == "近30天":
+            sub_raw = sub_raw[sub_raw['record_date'] >= (bj_today_dt - timedelta(days=29))]
+        elif quick_range == "当月":
+            sub_raw = sub_raw[sub_raw['record_date'] >= bj_today_dt.replace(day=1)]
+
+        if sel_d_ch != "全部渠道":
+            sub_raw = sub_raw[sub_raw['channel'] == sel_d_ch]
+        if sel_d_op != "全部打手":
+            sub_raw = sub_raw[sub_raw['operator_name'] == sel_d_op]
+
+        if quick_range == "当天数据":
+            show_d = group_and_calc(sub_raw, ['当天日期', 'channel', 'operator_name', 'method'], fan_price).sort_values(by='客损', ascending=False)
+            render_native_fast_table(show_d, max_rows=2000, tbl_id="tab1_single")
+        else:
+            st.markdown(f"#### 📊 {quick_range} · 渠道-打手-姿势周期总汇总")
+            period_agg = group_and_calc(sub_raw, ['channel', 'operator_name', 'method'], fan_price).sort_values(by='客损', ascending=False)
+            render_native_fast_table(period_agg, max_rows=2000, tbl_id="tab1_period_sum")
             st.divider()
-            st.markdown(f"#### 📅 {period} · 每日带日期明细")
-            render_native_fast_table(show_daily_df, max_rows=2000, tbl_id="tab2_daily")
+            st.markdown(f"#### 📅 {quick_range} · 每日带日期明细")
+            daily_agg = group_and_calc(sub_raw, ['当天日期', 'channel', 'operator_name', 'method'], fan_price).sort_values(by=['当天日期', '客损'], ascending=[False, False])
+            render_native_fast_table(daily_agg, max_rows=3000, tbl_id="tab1_daily_list")
 
     elif view_tab == "🏆 渠道大盘总数据":
-        if is_recent_multi:
-            st.markdown(f"#### 🏆 {period}渠道总汇总")
-        render_native_fast_table(channel_summary, max_rows=1000, tbl_id="tab3")
-        if is_recent_multi:
+        ch_range = st.radio(
+            "⏱️ 渠道大盘统计周期：",
+            ["全部历史", "当月", "近3天", "近7天", "近15天", "近30天"],
+            horizontal=True,
+            key="ch_quick_range"
+        )
+        sub_ch = df.copy()
+        if ch_range == "当月": sub_ch = sub_ch[sub_ch['record_date'] >= bj_today_dt.replace(day=1)]
+        elif ch_range == "近3天": sub_ch = sub_ch[sub_ch['record_date'] >= (bj_today_dt - timedelta(days=2))]
+        elif ch_range == "近7天": sub_ch = sub_ch[sub_ch['record_date'] >= (bj_today_dt - timedelta(days=6))]
+        elif ch_range == "近15天": sub_ch = sub_ch[sub_ch['record_date'] >= (bj_today_dt - timedelta(days=14))]
+        elif ch_range == "近30天": sub_ch = sub_ch[sub_ch['record_date'] >= (bj_today_dt - timedelta(days=29))]
+
+        ch_sum = group_and_calc(sub_ch, ['channel'], fan_price).sort_values(by='客损', ascending=False)
+        render_native_fast_table(ch_sum, max_rows=1000, tbl_id="tab3")
+        if ch_range in ["近3天", "近7天", "近15天", "近30天"]:
             st.divider()
-            st.markdown(f"#### 📅 {period} · 渠道每日带日期明细")
-            render_native_fast_table(ch_daily_summary, max_rows=2000, tbl_id="tab3_daily")
+            st.markdown(f"#### 📅 {ch_range} · 渠道每日带日期明细")
+            ch_daily = group_and_calc(sub_ch, ['当天日期', 'channel'], fan_price).sort_values(by=['当天日期', '客损'], ascending=[False, False])
+            render_native_fast_table(ch_daily, max_rows=2000, tbl_id="tab3_daily")
 
     elif view_tab == "🏅 资源排行榜":
         rank_period = st.radio("📊 选择排行榜周期（严格按北京时间计算）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
@@ -845,9 +851,8 @@ else:
                                 sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)，大首充/大三充指年龄大于23岁(24岁及以上)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
                                 ctx = f"粉单价：{fan_price} | 当前北京时间：{bj_clock_str}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
 
-
                                 res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
-                                reply = res.choices[0].message.content
+                                reply = res.choices.message.content
                                 st.write(reply)
                                 st.session_state.messages.append({"role": "assistant", "content": reply})
                             except Exception as e:
@@ -874,8 +879,8 @@ else:
                             position: "fixed", bottom: "110px", right: "24px", zIndex: "99999",
                             width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
                             maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
-                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
-                            overflow: "hidden", paddingTop: "14px"
+                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.25)",
+                            border: "1px solid #cbd5e1", overflow: "hidden", paddingTop: "14px"
                         });
                         const syncInnerHeight = (boxHeight) => {
                             targetEl.querySelectorAll('div').forEach(d => {
