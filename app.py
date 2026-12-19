@@ -12,7 +12,6 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 st.set_page_config(page_title="渠道投放智能分析 & AI客服", layout="wide")
 st.title("📊 渠道投放数据中心 & AI 数据分析客服")
 
-# 首页顶部：谷歌在线表格直连设置（换月直接在这里粘贴新链接）
 with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动更新 · 换月直接在此更换新链接）", expanded=True):
     curr_cfg = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
     saved_url = curr_cfg.data[0]["sheet_url"] if curr_cfg.data else ""
@@ -29,11 +28,11 @@ with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动�
                 st.warning("请先输入谷歌表格链接！")
             else:
                 supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
-                with st.spinner("正在读取整本谷歌表格所有分页..."):
+                with st.spinner("正在读取指定分页最新数据..."):
                     try:
                         cnt, msg = run_sync(new_url.strip())
                         if cnt > 0:
-                            st.success(f"✅ {msg}！共同步 {cnt} 条数据（已自动保留近2个月历史数据）")
+                            st.success(f"✅ {msg}！共同步 {cnt} 条数据（已保留近2个月历史数据）")
                             st.rerun()
                         else:
                             st.error(msg)
@@ -152,38 +151,40 @@ while True:
 df = pd.DataFrame(all_data)
 
 def render_selectable_table(target_df, table_key):
-    show_df = target_df.copy()
-    show_df.insert(0, "勾选统计", False)
     summary_placeholder = st.empty()
-    # 去掉 height 限制，表格自动根据行数向下无限铺开，直接用网页滚动条滑动
-    edited_df = st.data_editor(
-        show_df,
+    full_height = len(target_df) * 35 + 42
+    event = st.dataframe(
+        target_df,
         key=table_key,
         use_container_width=True,
+        height=full_height,
         hide_index=True,
-        column_config={"勾选统计": st.column_config.CheckboxColumn("勾选", default=False, width="small")},
-        disabled=[c for c in show_df.columns if c != "勾选统计"]
+        on_select="rerun",
+        selection_mode=["multi-cell", "multi-row"]
     )
-    selected = edited_df[edited_df["勾选统计"] == True]
-    if not selected.empty:
-        s_fans = int(selected["进粉"].sum())
-        s_dl = int(selected["下载"].sum())
-        s_p1 = int(selected["首充"].sum())
-        s_p2 = int(selected["一单"].sum())
-        s_p3 = int(selected["三充"].sum())
-        s_p4 = int(selected["四充"].sum())
-        s_p5 = int(selected["五充"].sum())
-        s_p6 = int(selected["六充"].sum())
-        s_loss = round(float(selected["客损"].sum()), 2)
-        dl_rate = round((s_dl / s_fans * 100), 2) if s_fans > 0 else 0.0
-        p1_rate = round((s_p1 / s_dl * 100), 2) if s_dl > 0 else 0.0
-        p3_loss = int(round(s_loss / s_p3)) if s_p3 > 0 else 0
-        summary_placeholder.info(
-            f"🧮 **已勾选 {len(selected)} 行合计** ｜ "
-            f"进粉: **{s_fans}** | 下载: **{s_dl}** | 首充: **{s_p1}** | 一单: **{s_p2}** | "
-            f"三充: **{s_p3}** | 四充: **{s_p4}** | 五充: **{s_p5}** | 六充: **{s_p6}** | "
-            f"客损: **{s_loss}** ｜ 下载率: **{dl_rate}%** | 首充率: **{p1_rate}%** | 三单客损: **{p3_loss}**"
-        )
+    if event and event.selection:
+        cells = event.selection.get("cells", [])
+        rows = event.selection.get("rows", [])
+        nums = []
+        if cells:
+            for r_idx, col_name in cells:
+                val = target_df.iloc[r_idx][col_name]
+                if isinstance(val, (int, float)) and not pd.isna(val):
+                    nums.append(float(val))
+        elif rows:
+            num_cols = ["进粉", "下载", "首充", "一单", "三充", "四充", "五充", "六充", "客损"]
+            for r_idx in rows:
+                for c in num_cols:
+                    if c in target_df.columns:
+                        nums.append(float(target_df.iloc[r_idx][c]))
+        if nums:
+            total_val = sum(nums)
+            total_str = f"{int(total_val)}" if total_val.is_integer() else f"{total_val:.2f}"
+            avg_val = total_val / len(nums)
+            summary_placeholder.info(
+                f"🧮 **已框选 {len(nums)} 个数字格** ｜ "
+                f"求和 (SUM)：**{total_str}** ｜ 平均值：**{avg_val:.2f}**"
+            )
 
 if df.empty:
     st.info("👋 云端数据库连接成功！请在上方输入当月谷歌表格链接并点击【立即手动同步】，或在左侧上传本地 Excel 表格。")
@@ -192,7 +193,7 @@ else:
     if 'fans' not in df.columns: df['fans'] = 0
     latest_date = df['record_date'].max()
 
-    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 勾选表格左侧方框可自动在上方计算所选行总和）")
+    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 按住鼠标在表格格子上直接拖拽框选，即可在上方实时统计总和）")
     period = st.radio("⏱️ 选择统计周期（严格按【当天日期】筛选）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
     if period == "近3天总数据":
         df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
