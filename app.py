@@ -912,64 +912,80 @@ else:
                             position: "fixed", bottom: "110px", right: "24px", zIndex: "99999", width: "auto"
                         });
                     } else {
-                        Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "110px", right: "24px", zIndex: "99999",
-                            width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
-                            maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
-                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.25)",
-                            border: "1px solid #cbd5e1", overflow: "hidden", paddingTop: "14px"
-                        });
-                        const syncInnerHeight = (boxHeight) => {
+                        const applySize = (w, h) => {
+                            targetEl.style.width = w + "px";
+                            targetEl.style.height = h + "px";
+                            targetEl.style.left = "auto";
+                            targetEl.style.top = "auto";
+                            targetEl.style.right = "24px";
+                            targetEl.style.bottom = "80px";
                             targetEl.querySelectorAll('div').forEach(d => {
                                 if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== targetEl) {
-                                    const targetH = Math.max(150, boxHeight - 175);
-                                    d.style.height = targetH + "px"; d.style.maxHeight = targetH + "px";
+                                    const innerH = Math.max(180, h - 185);
+                                    d.style.height = innerH + "px";
+                                    d.style.maxHeight = innerH + "px";
                                 }
                             });
                         };
-                        syncInnerHeight(480);
-                        const resizeHandle = doc.createElement('div');
-                        resizeHandle.innerHTML = '↖';
-                        Object.assign(resizeHandle.style, {
-                            position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
-                            cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10', userSelect: 'none'
+
+                        Object.assign(targetEl.style, {
+                            position: "fixed", bottom: "80px", right: "24px", zIndex: "99999",
+                            maxWidth: "94vw", maxHeight: "88vh", backgroundColor: "#ffffff",
+                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.25)",
+                            border: "1px solid #cbd5e1", overflow: "hidden", paddingTop: "32px",
+                            transition: "width 0.15s ease, height 0.15s ease"
                         });
-                        targetEl.appendChild(resizeHandle);
-                        let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
-                        resizeHandle.addEventListener("mousedown", (e) => {
-                            resizing = true; const rect = targetEl.getBoundingClientRect();
-                            targetEl.style.left = rect.left + "px"; targetEl.style.top = rect.top + "px";
-                            targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
-                            rStartX = e.clientX; rStartY = e.clientY; rOrigW = rect.width; rOrigH = rect.height;
-                            rOrigLeft = rect.left; rOrigTop = rect.top; e.preventDefault(); e.stopPropagation();
+                        applySize(420, 480);
+
+                        const topBar = doc.createElement('div');
+                        Object.assign(topBar.style, {
+                            position: 'absolute', top: '0', left: '0', right: '0', height: '30px',
+                            backgroundColor: '#f1f5f9', borderBottom: '1px solid #e2e8f0',
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                            padding: '0 10px', cursor: 'move', userSelect: 'none', zIndex: '20', fontSize: '12px', color: '#475569'
                         });
-                        const headerBar = targetEl.querySelector('div[data-testid="stHorizontalBlock"]');
-                        let dragging = false, sx, sy, ol, ot;
-                        if (headerBar) {
-                            headerBar.style.cursor = "move";
-                            headerBar.addEventListener("mousedown", (e) => {
-                                if (e.target.closest("button")) return;
-                                dragging = true; const r = targetEl.getBoundingClientRect();
-                                targetEl.style.left = r.left + "px"; targetEl.style.top = r.top + "px";
-                                targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
-                                sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top; e.preventDefault();
-                            });
-                        }
+                        topBar.innerHTML = `
+                            <span>✥ 按住此处拖动</span>
+                            <div style="display:flex; gap:4px;">
+                                <button id="szS" style="border:1px solid #cbd5e1; background:#fff; border-radius:4px; padding:1px 7px; cursor:pointer; font-size:11px;">小</button>
+                                <button id="szM" style="border:1px solid #cbd5e1; background:#fff; border-radius:4px; padding:1px 7px; cursor:pointer; font-size:11px;">中</button>
+                                <button id="szL" style="border:1px solid #cbd5e1; background:#fff; border-radius:4px; padding:1px 7px; cursor:pointer; font-size:11px;">大</button>
+                            </div>
+                        `;
+                        targetEl.appendChild(topBar);
+
+                        topBar.querySelector('#szS').onclick = (e) => { e.stopPropagation(); applySize(400, 460); };
+                        topBar.querySelector('#szM').onclick = (e) => { e.stopPropagation(); applySize(620, 620); };
+                        topBar.querySelector('#szL').onclick = (e) => { e.stopPropagation(); applySize(880, 760); };
+
+                        let dragging = false, sx = 0, sy = 0, ol = 0, ot = 0;
+                        topBar.addEventListener("mousedown", (e) => {
+                            if (e.target.tagName === "BUTTON") return;
+                            dragging = true;
+                            targetEl.style.transition = "none";
+                            const r = targetEl.getBoundingClientRect();
+                            targetEl.style.left = r.left + "px";
+                            targetEl.style.top = r.top + "px";
+                            targetEl.style.right = "auto";
+                            targetEl.style.bottom = "auto";
+                            sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top;
+                            e.preventDefault();
+                        });
                         doc.addEventListener("mousemove", (e) => {
-                            if (resizing) {
-                                const newW = Math.max(320, rOrigW + (rStartX - e.clientX));
-                                const newH = Math.max(360, rOrigH + (rStartY - e.clientY));
-                                targetEl.style.width = newW + "px"; targetEl.style.height = newH + "px";
-                                targetEl.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
-                                targetEl.style.top = (rOrigTop - (newH - rOrigH)) + "px";
-                                syncInnerHeight(newH);
-                            } else if (dragging) {
-                                targetEl.style.left = (ol + e.clientX - sx) + "px";
-                                targetEl.style.top = (ot + e.clientY - sy) + "px";
+                            if (!dragging) return;
+                            const maxL = window.parent.innerWidth - 100;
+                            const maxT = window.parent.innerHeight - 60;
+                            const nl = Math.min(Math.max(0, ol + e.clientX - sx), maxL);
+                            const nt = Math.min(Math.max(0, ot + e.clientY - sy), maxT);
+                            targetEl.style.left = nl + "px";
+                            targetEl.style.top = nt + "px";
+                        });
+                        doc.addEventListener("mouseup", () => {
+                            if (dragging) {
+                                dragging = false;
+                                targetEl.style.transition = "width 0.15s ease, height 0.15s ease";
                             }
                         });
-                        doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
                     }
                 }
             }
@@ -977,3 +993,4 @@ else:
     })();
     </script>
     """, height=0, width=0)
+
