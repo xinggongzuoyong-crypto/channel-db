@@ -172,52 +172,62 @@ def get_saved_fan_price():
     val = res.data[0].get("fan_price") if res.data else 0.0
     return float(val) if val is not None else 0.0
 
-@st.cache_data(ttl=300)
-def build_base_summaries(_df):
+@st.cache_data(ttl=900)
+def compute_all_tables(_df, period_str, f_price):
     _df = _df.copy()
     _df['record_date'] = pd.to_datetime(_df['record_date'])
     for col in ['fans', 'big_first_pay', 'big_third_pay']:
         if col not in _df.columns:
             _df[col] = 0
     _df['当天日期'] = _df['record_date'].dt.strftime('%Y-%m-%d')
+    latest_dt = _df['record_date'].max()
+
+    def add_ratios(agg):
+        agg = agg.copy()
+        agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
+        agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
+        agg['大首充占比(%)'] = (agg['大首充'] / agg['首充'].replace(0, pd.NA) * 100).fillna(0).round(1)
+        agg['大三充占比(%)'] = (agg['大三充'] / agg['三充'].replace(0, pd.NA) * 100).fillna(0).round(1)
+        agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+        agg['资源费'] = (agg['进粉'] * f_price).round(0).astype(int)
+        agg['预计三单成本'] = (agg['资源费'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+        agg['预估资源倍数'] = (agg['客损'] / agg['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+        return agg
+
     daily_base = _df.groupby(['当天日期', 'channel', 'operator_name', 'method'], as_index=False).agg(
         进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
         大首充=('big_first_pay', 'sum'), 一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'),
         大三充=('big_third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
         五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
     )
-    return _df, daily_base
+    daily_sum = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-def render_native_fast_table(target_df, max_rows=2000, tbl_id="main"):
+    df_f = _df[_df['record_date'] >= (latest_dt - timedelta(days=2))] if period_str == "近3天总数据" else (_df[_df['record_date'] >= (latest_dt - timedelta(days=6))] if period_str == "近7天总数据" else _df)
+
+    def calc_sum(g_cols):
+        agg = df_f.groupby(g_cols, as_index=False).agg(
+            进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
+            大首充=('big_first_pay', 'sum'), 一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'),
+            大三充=('big_third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
+            五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
+        )
+        return add_ratios(agg)
+
+    ch_sum = calc_sum(['channel']).sort_values(by='客损', ascending=False)
+    det_sum = calc_sum(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
+    return _df, latest_dt, daily_sum, det_sum, ch_sum
+
+def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows).reset_index(drop=True)
-
-    def highlight_ratio(val):
-        if isinstance(val, (int, float)):
-            if val > 3:
-                return 'background-color: #d4edda; color: #155724; font-weight: bold;'
-            elif 0 < val < 2:
-                return 'background-color: #f8d7da; color: #721c24; font-weight: bold;'
-        return ''
-
-    styled_df = display_df.style
-    for col in ["预估资源倍数", "倍数"]:
-        if col in display_df.columns:
-            styled_df = styled_df.map(highlight_ratio, subset=[col])
-
-    fmt_dict = {c: "{:.2f}" for c in ["下载率(%)", "首充率(%)"] if c in display_df.columns}
-    fmt_dict.update({c: "{:.1f}" for c in ["客损", "总客损", "预估资源倍数", "倍数", "大首充占比(%)", "大三充占比(%)"] if c in display_df.columns})
-    if fmt_dict:
-        styled_df = styled_df.format(fmt_dict)
-
-    exact_height = min(len(display_df) * 35 + 45, 720)
+    exact_height = min(len(display_df) * 35 + 45, 680)
     event = st.dataframe(
-        styled_df,
+        display_df,
         use_container_width=True,
         height=exact_height,
         hide_index=True,
         on_select="rerun",
         selection_mode="multi-row",
-        key=f"native_tbl_{tbl_id}_{len(display_df)}"
+        key=f"tbl_{tbl_id}_{len(display_df)}"
     )
 
     sel_rows = event.selection.rows if (event and hasattr(event, "selection") and event.selection) else []
@@ -249,8 +259,6 @@ def render_native_fast_table(target_df, max_rows=2000, tbl_id="main"):
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
-    df, daily_base = build_base_summaries(df)
-    latest_date = df['record_date'].max()
     last_up = get_last_updated_cached()
     saved_fp = get_saved_fan_price()
 
@@ -263,35 +271,10 @@ else:
             supabase.table("app_config").upsert({"id": 1, "fan_price": float(fan_price)}).execute()
             get_saved_fan_price.clear()
             st.rerun()
+
+    df, latest_date, daily_summary, detail_summary, channel_summary = compute_all_tables(df, period, fan_price)
     with col_p3:
         st.markdown(f"<div style='text-align:right; color:#666; padding-top:26px; font-size:13px;'>累计 <b>{len(df)}</b> 条 · 最新 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 上次更新 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
-
-    df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))] if period == "近3天总数据" else (df[df['record_date'] >= (latest_date - timedelta(days=6))] if period == "近7天总数据" else df)
-
-    def add_ratios(agg):
-        agg = agg.copy()
-        agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['大首充占比(%)'] = (agg['大首充'] / agg['首充'].replace(0, pd.NA) * 100).fillna(0).round(1)
-        agg['大三充占比(%)'] = (agg['大三充'] / agg['三充'].replace(0, pd.NA) * 100).fillna(0).round(1)
-        agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-        agg['资源费'] = (agg['进粉'] * fan_price).round(0).astype(int)
-        agg['预计三单成本'] = (agg['资源费'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-        agg['预估资源倍数'] = (agg['客损'] / agg['资源费'].replace(0, pd.NA)).fillna(0).round(1)
-        return agg
-
-    def calc_summary(group_cols):
-        agg = df_filtered.groupby(group_cols, as_index=False).agg(
-            进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
-            大首充=('big_first_pay', 'sum'), 一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'),
-            大三充=('big_third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
-            五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
-        )
-        return add_ratios(agg)
-
-    channel_summary = calc_summary(['channel']).sort_values(by='客损', ascending=False)
-    detail_summary = calc_summary(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
-    daily_summary = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
     view_tab = st.radio(
         "📑 选择数据看板：",
@@ -312,7 +295,7 @@ else:
         if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
         if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
         if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
-        render_native_fast_table(show_d, max_rows=2000, tbl_id="tab1")
+        render_native_fast_table(show_d, max_rows=1000, tbl_id="tab1")
 
     elif view_tab == "🎯 渠道-打手-姿势周期总数据":
         f2_1, f2_2 = st.columns(2)
@@ -323,10 +306,10 @@ else:
         show_df = detail_summary
         if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
         if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
-        render_native_fast_table(show_df, max_rows=2000, tbl_id="tab2")
+        render_native_fast_table(show_df, max_rows=1000, tbl_id="tab2")
 
     elif view_tab == "🏆 渠道大盘总数据":
-        render_native_fast_table(channel_summary, max_rows=2000, tbl_id="tab3")
+        render_native_fast_table(channel_summary, max_rows=1000, tbl_id="tab3")
 
     elif view_tab == "🏅 资源排行榜":
         rank_period = st.radio("📊 选择排行榜周期（最高以近30天数据为基准）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
@@ -347,7 +330,7 @@ else:
 
         st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
         st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
-        render_native_fast_table(build_rank_table(['channel']), max_rows=2000, tbl_id="tab4_ch")
+        render_native_fast_table(build_rank_table(['channel']), max_rows=1000, tbl_id="tab4_ch")
 
         st.divider()
         col_r1, col_r2 = st.columns([6, 4])
@@ -357,103 +340,113 @@ else:
         if sel_r_ch != "全部渠道":
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
-        render_native_fast_table(op_rank_df, max_rows=2000, tbl_id="tab4_op")
+        render_native_fast_table(op_rank_df, max_rows=1000, tbl_id="tab4_op")
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
         return res.data if res.data else []
 
+    if "ai_win_open" not in st.session_state:
+        st.session_state.ai_win_open = False
+
     @st.fragment
     def render_floating_ai_widget():
         memories = get_ai_memories()
         st.markdown('<div class="ai-win-anchor"></div>', unsafe_allow_html=True)
-        with st.container(border=True):
-            h1, h2, h3 = st.columns([5.8, 2.2, 2.0])
-            with h1: st.markdown("**🤖 智能助手** *(拖动标题移动)*")
-            with h2:
-                if st.button("清空", key="clear_chat_btn", use_container_width=True):
-                    st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！已加载 {len(memories)} 条团队经验。"}]
-                    st.rerun()
-            with h3:
-                st.markdown('<button id="js-min-ai-btn" style="width:100%; height:36px; border:1px solid #d0d7de; border-radius:8px; background:#f6f8fa; cursor:pointer; font-size:13px; font-weight:500;">➖ 缩小</button>', unsafe_allow_html=True)
-
-            with st.expander(f"🧠 团队经验库 ({len(memories)}条)", expanded=False):
-                new_rule = st.text_input("输入新经验让 AI 永久记住：", placeholder="例如：三单客损超4500预警停量", key="teach_ai_input")
-                if st.button("➕ 永久记住此经验", use_container_width=True):
-                    if new_rule.strip():
-                        supabase.table("ai_memory").insert({"rule_text": new_rule.strip()}).execute()
-                        get_ai_memories.clear()
+        if not st.session_state.ai_win_open:
+            if st.button("💬 展开 AI 客服", type="primary", key="open_ai_btn"):
+                st.session_state.ai_win_open = True
+                st.rerun()
+        else:
+            with st.container(border=True):
+                h1, h2, h3 = st.columns([5.8, 2.2, 2.0])
+                with h1: st.markdown("**🤖 智能助手** *(拖动标题移动)*")
+                with h2:
+                    if st.button("清空", key="clear_chat_btn", use_container_width=True):
+                        st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！已加载 {len(memories)} 条团队经验。"}]
                         st.rerun()
-                if memories:
-                    for m in memories:
-                        mc1, mc2 = st.columns([8.5, 1.5])
-                        mc1.caption(f"• {m['rule_text']}")
-                        if mc2.button("×", key=f"del_mem_{m['id']}"):
-                            supabase.table("ai_memory").delete().eq("id", m["id"]).execute()
+                with h3:
+                    if st.button("➖ 缩小", key="min_ai_btn", use_container_width=True):
+                        st.session_state.ai_win_open = False
+                        st.rerun()
+
+                with st.expander(f"🧠 团队经验库 ({len(memories)}条)", expanded=False):
+                    new_rule = st.text_input("输入新经验让 AI 永久记住：", placeholder="例如：三单客损超4500预警停量", key="teach_ai_input")
+                    if st.button("➕ 永久记住此经验", use_container_width=True):
+                        if new_rule.strip():
+                            supabase.table("ai_memory").insert({"rule_text": new_rule.strip()}).execute()
                             get_ai_memories.clear()
                             st.rerun()
+                    if memories:
+                        for m in memories:
+                            mc1, mc2 = st.columns([8.5, 1.5])
+                            mc1.caption(f"• {m['rule_text']}")
+                            if mc2.button("×", key=f"del_mem_{m['id']}"):
+                                supabase.table("ai_memory").delete().eq("id", m["id"]).execute()
+                                get_ai_memories.clear()
+                                st.rerun()
 
-            if "messages" not in st.session_state:
-                st.session_state.messages = [{"role": "assistant", "content": f"你好！已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。按住窗口**左上角 `↖` 可自由缩放**，点右上角**【➖ 缩小】秒收起不加载**！"}]
+                if "messages" not in st.session_state:
+                    st.session_state.messages = [{"role": "assistant", "content": f"你好！已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。按住窗口**左上角 `↖` 可自由缩放**！"}]
 
-            chat_box = st.container(height=280)
-            for msg in st.session_state.messages:
-                chat_box.chat_message(msg["role"]).write(msg["content"])
+                chat_box = st.container(height=280)
+                for msg in st.session_state.messages:
+                    chat_box.chat_message(msg["role"]).write(msg["content"])
 
-            if prompt := st.chat_input("提问分析，或输入【记住：...】教我", key="float_ai_input"):
-                st.session_state.messages.append({"role": "user", "content": prompt})
-                chat_box.chat_message("user").write(prompt)
+                if prompt := st.chat_input("提问分析，或输入【记住：...】教我", key="float_ai_input"):
+                    st.session_state.messages.append({"role": "user", "content": prompt})
+                    chat_box.chat_message("user").write(prompt)
 
-                if prompt.strip().startswith(("记住", "学习", "规则")):
-                    clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
-                    if clean_rule:
-                        supabase.table("ai_memory").insert({"rule_text": clean_rule}).execute()
-                        get_ai_memories.clear()
-                        reply = f"✅ **已永久学习并同步给全团队！**\n经验：**“{clean_rule}”**"
-                        chat_box.chat_message("assistant").write(reply)
-                        st.session_state.messages.append({"role": "assistant", "content": reply})
-                        st.rerun()
-
-                with chat_box.chat_message("assistant"):
-                    with st.spinner("正在全库检索全部明细数据并分析..."):
-                        try:
-                            b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
-                            m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
-                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
-
-                            daily_tot = daily_summary.groupby('当天日期', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 一单=('一单','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('当天日期', ascending=False)
-                            daily_tot['三单客损'] = (daily_tot['客损'] / daily_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-                            daily_tot['倍数'] = (daily_tot['客损'] / daily_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
-
-                            all_ch_tot = daily_summary.groupby('channel', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
-                            all_ch_tot['倍数'] = (all_ch_tot['客损'] / all_ch_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
-
-                            all_op_tot = daily_summary.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
-                            all_op_tot['三单客损'] = (all_op_tot['客损'] / all_op_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-                            all_op_tot['倍数'] = (all_op_tot['客损'] / all_op_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
-
-                            import re
-                            day_nums = re.findall(r'(\d{1,2})[号日]', prompt)
-                            matched_rows = [daily_summary[daily_summary['当天日期'].str.endswith(f"-{d.zfill(2)}")] for d in day_nums]
-                            matched_rows += [daily_summary[daily_summary['channel'] == c].head(120) for c in daily_summary['channel'].unique() if str(c) in prompt]
-                            matched_rows += [daily_summary[daily_summary['operator_name'] == o].head(120) for o in daily_summary['operator_name'].unique() if len(str(o)) >= 2 and str(o) in prompt]
-
-                            drill_text = ""
-                            if matched_rows:
-                                drill_df = pd.concat(matched_rows).drop_duplicates().head(250)
-                                if not drill_df.empty:
-                                    drill_text = f"\n【针对提问提取的原始每日明细】：\n{drill_df[['当天日期','channel','operator_name','method','进粉','下载','首充','大首充','大首充占比(%)','三充','大三充','大三充占比(%)','客损','资源费','三单客损','预估资源倍数']].to_csv(index=False)}"
-
-                            mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
-                            sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)，大首充/大三充指年龄大于23岁(24岁及以上)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
-                            ctx = f"粉单价：{fan_price} | 最新日期：{latest_date.strftime('%Y-%m-%d')}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
-
-                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
-                            reply = res.choices[0].message.content
-                            st.write(reply)
+                    if prompt.strip().startswith(("记住", "学习", "规则")):
+                        clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
+                        if clean_rule:
+                            supabase.table("ai_memory").insert({"rule_text": clean_rule}).execute()
+                            get_ai_memories.clear()
+                            reply = f"✅ **已永久学习并同步给全团队！**\n经验：**“{clean_rule}”**"
+                            chat_box.chat_message("assistant").write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
-                        except Exception as e:
-                            st.error(f"调用出错：{e}")
+                            st.rerun()
+
+                    with chat_box.chat_message("assistant"):
+                        with st.spinner("正在全库检索全部明细数据并分析..."):
+                            try:
+                                b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
+                                m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
+                                client = OpenAI(api_key=ai_api_key, base_url=b_url)
+
+                                daily_tot = daily_summary.groupby('当天日期', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 一单=('一单','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('当天日期', ascending=False)
+                                daily_tot['三单客损'] = (daily_tot['客损'] / daily_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                                daily_tot['倍数'] = (daily_tot['客损'] / daily_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+
+                                all_ch_tot = daily_summary.groupby('channel', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
+                                all_ch_tot['倍数'] = (all_ch_tot['客损'] / all_ch_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+
+                                all_op_tot = daily_summary.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
+                                all_op_tot['三单客损'] = (all_op_tot['客损'] / all_op_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                                all_op_tot['倍数'] = (all_op_tot['客损'] / all_op_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+
+                                import re
+                                day_nums = re.findall(r'(\d{1,2})[号日]', prompt)
+                                matched_rows = [daily_summary[daily_summary['当天日期'].str.endswith(f"-{d.zfill(2)}")] for d in day_nums]
+                                matched_rows += [daily_summary[daily_summary['channel'] == c].head(120) for c in daily_summary['channel'].unique() if str(c) in prompt]
+                                matched_rows += [daily_summary[daily_summary['operator_name'] == o].head(120) for o in daily_summary['operator_name'].unique() if len(str(o)) >= 2 and str(o) in prompt]
+
+                                drill_text = ""
+                                if matched_rows:
+                                    drill_df = pd.concat(matched_rows).drop_duplicates().head(250)
+                                    if not drill_df.empty:
+                                        drill_text = f"\n【针对提问提取的原始每日明细】：\n{drill_df[['当天日期','channel','operator_name','method','进粉','下载','首充','大首充','大首充占比(%)','三充','大三充','大三充占比(%)','客损','资源费','三单客损','预估资源倍数']].to_csv(index=False)}"
+
+                                mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
+                                sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)，大首充/大三充指年龄大于23岁(24岁及以上)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
+                                ctx = f"粉单价：{fan_price} | 最新日期：{latest_date.strftime('%Y-%m-%d')}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
+
+                                res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
+                                reply = res.choices[0].message.content
+                                st.write(reply)
+                                st.session_state.messages.append({"role": "assistant", "content": reply})
+                            except Exception as e:
+                                st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
     st.components.v1.html("""
@@ -461,118 +454,75 @@ else:
     (function() {
         const doc = window.parent.document;
         setInterval(() => {
-            let openPill = doc.getElementById('js-open-ai-pill');
-            if (!openPill) {
-                openPill = doc.createElement('button');
-                openPill.id = 'js-open-ai-pill';
-                openPill.innerHTML = '💬 展开 AI 客服';
-                Object.assign(openPill.style, {
-                    position: 'fixed', bottom: '48px', right: '24px', zIndex: '99999',
-                    background: 'linear-gradient(135deg, #1f77b4, #0d47a1)', color: 'white',
-                    border: 'none', borderRadius: '50px', padding: '10px 22px',
-                    boxShadow: '0 4px 16px rgba(31, 119, 180, 0.45)', fontWeight: 'bold',
-                    fontSize: '14px', cursor: 'pointer', display: 'none'
-                });
-                doc.body.appendChild(openPill);
-                openPill.onclick = () => {
-                    const box = doc.querySelector('.ai-floating-box');
-                    if (box) box.style.display = 'block';
-                    openPill.style.display = 'none';
-                };
-            }
-
             const winMarker = doc.querySelector('.ai-win-anchor');
             if (winMarker) {
-                const winBox = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
-                if (winBox && !winBox.dataset.floatReady) {
-                    winBox.dataset.floatReady = "true";
-                    winBox.classList.add('ai-floating-box');
-                    Object.assign(winBox.style, {
-                        position: "fixed", bottom: "48px", right: "24px", zIndex: "99999",
-                        width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
-                        maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
-                        borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
-                        overflow: "hidden", paddingTop: "14px"
-                    });
-
-                    const syncInnerHeight = (boxHeight) => {
-                        const allDivs = winBox.querySelectorAll('div');
-                        for (let d of allDivs) {
-                            if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== winBox) {
-                                const targetH = Math.max(150, boxHeight - 175);
-                                d.style.height = targetH + "px";
-                                d.style.maxHeight = targetH + "px";
-                            }
-                        }
-                    };
-                    syncInnerHeight(480);
-
-                    const resizeHandle = doc.createElement('div');
-                    resizeHandle.innerHTML = '↖';
-                    resizeHandle.title = '按住左上角可自由扩大/缩小窗口';
-                    Object.assign(resizeHandle.style, {
-                        position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
-                        cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10',
-                        userSelect: 'none'
-                    });
-                    winBox.appendChild(resizeHandle);
-
-                    let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
-                    resizeHandle.addEventListener("mousedown", (e) => {
-                        resizing = true;
-                        const rect = winBox.getBoundingClientRect();
-                        winBox.style.left = rect.left + "px";
-                        winBox.style.top = rect.top + "px";
-                        winBox.style.right = "auto";
-                        winBox.style.bottom = "auto";
-                        rStartX = e.clientX; rStartY = e.clientY;
-                        rOrigW = rect.width; rOrigH = rect.height;
-                        rOrigLeft = rect.left; rOrigTop = rect.top;
-                        e.preventDefault(); e.stopPropagation();
-                    });
-
-                    const headerBar = winBox.querySelector('div[data-testid="stHorizontalBlock"]');
-                    let dragging = false, sx, sy, ol, ot;
-                    if (headerBar) {
-                        headerBar.style.cursor = "move";
-                        headerBar.addEventListener("mousedown", (e) => {
-                            if (e.target.closest("button")) return;
-                            dragging = true;
-                            const r = winBox.getBoundingClientRect();
-                            winBox.style.left = r.left + "px";
-                            winBox.style.top = r.top + "px";
-                            winBox.style.right = "auto";
-                            winBox.style.bottom = "auto";
-                            sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top;
-                            e.preventDefault();
+                const targetEl = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
+                if (targetEl && !targetEl.dataset.floatReady) {
+                    targetEl.dataset.floatReady = "true";
+                    const isBtnOnly = targetEl.querySelector('button') && !targetEl.querySelector('textarea');
+                    if (isBtnOnly) {
+                        Object.assign(targetEl.style, {
+                            position: "fixed", bottom: "48px", right: "24px", zIndex: "99999", width: "auto"
                         });
-                    }
-
-                    doc.addEventListener("mousemove", (e) => {
-                        if (resizing) {
-                            const dx = rStartX - e.clientX;
-                            const dy = rStartY - e.clientY;
-                            const newW = Math.max(320, rOrigW + dx);
-                            const newH = Math.max(360, rOrigH + dy);
-                            winBox.style.width = newW + "px";
-                            winBox.style.height = newH + "px";
-                            winBox.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
-                            winBox.style.top = (rOrigTop - (newH - rOrigH)) + "px";
-                            syncInnerHeight(newH);
-                        } else if (dragging) {
-                            winBox.style.left = (ol + e.clientX - sx) + "px";
-                            winBox.style.top = (ot + e.clientY - sy) + "px";
-                        }
-                    });
-                    doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
-
-                    const minBtn = doc.getElementById('js-min-ai-btn');
-                    if (minBtn) {
-                        minBtn.onclick = () => {
-                            winBox.style.display = 'none';
-                            openPill.style.display = 'block';
+                    } else {
+                        Object.assign(targetEl.style, {
+                            position: "fixed", bottom: "48px", right: "24px", zIndex: "99999",
+                            width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
+                            maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
+                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
+                            overflow: "hidden", paddingTop: "14px"
+                        });
+                        const syncInnerHeight = (boxHeight) => {
+                            targetEl.querySelectorAll('div').forEach(d => {
+                                if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== targetEl) {
+                                    const targetH = Math.max(150, boxHeight - 175);
+                                    d.style.height = targetH + "px"; d.style.maxHeight = targetH + "px";
+                                }
+                            });
                         };
+                        syncInnerHeight(480);
+                        const resizeHandle = doc.createElement('div');
+                        resizeHandle.innerHTML = '↖';
+                        Object.assign(resizeHandle.style, {
+                            position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
+                            cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10', userSelect: 'none'
+                        });
+                        targetEl.appendChild(resizeHandle);
+                        let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
+                        resizeHandle.addEventListener("mousedown", (e) => {
+                            resizing = true; const rect = targetEl.getBoundingClientRect();
+                            targetEl.style.left = rect.left + "px"; targetEl.style.top = rect.top + "px";
+                            targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
+                            rStartX = e.clientX; rStartY = e.clientY; rOrigW = rect.width; rOrigH = rect.height;
+                            rOrigLeft = rect.left; rOrigTop = rect.top; e.preventDefault(); e.stopPropagation();
+                        });
+                        const headerBar = targetEl.querySelector('div[data-testid="stHorizontalBlock"]');
+                        let dragging = false, sx, sy, ol, ot;
+                        if (headerBar) {
+                            headerBar.style.cursor = "move";
+                            headerBar.addEventListener("mousedown", (e) => {
+                                if (e.target.closest("button")) return;
+                                dragging = true; const r = targetEl.getBoundingClientRect();
+                                targetEl.style.left = r.left + "px"; targetEl.style.top = r.top + "px";
+                                targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
+                                sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top; e.preventDefault();
+                            });
+                        }
+                        doc.addEventListener("mousemove", (e) => {
+                            if (resizing) {
+                                const newW = Math.max(320, rOrigW + (rStartX - e.clientX));
+                                const newH = Math.max(360, rOrigH + (rStartY - e.clientY));
+                                targetEl.style.width = newW + "px"; targetEl.style.height = newH + "px";
+                                targetEl.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
+                                targetEl.style.top = (rOrigTop - (newH - rOrigH)) + "px";
+                                syncInnerHeight(newH);
+                            } else if (dragging) {
+                                targetEl.style.left = (ol + e.clientX - sx) + "px";
+                                targetEl.style.top = (ot + e.clientY - sy) + "px";
+                            }
+                        });
+                        doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
                     }
                 }
             }
