@@ -557,34 +557,50 @@ else:
         render_native_fast_table(op_rank_df, max_rows=1000, tbl_id="tab4_op")
 
     elif view_tab == "🧮 排粉模拟器":
-        st.markdown("#### 🧮 排粉模拟器（粘贴今日排粉组合，自动透视过去 3天 / 7天 / 15天 / 30天 历史表现）")
-        sim_c1, sim_c2 = st.columns([6.5, 3.5])
-        with sim_c1:
-            sim_raw = st.text_area(
-                "直接从表格复制【渠道  打手  姿势】三列粘贴到下方（支持 Tab 分隔或空格分隔，每行一组）：",
-                height=130,
-                placeholder="例如：\n懂\t叶安\tq站\n阿索洛\t小七\t抖音直播\n七百万\t阿杰\t快手私信",
-                key="sim_paste_box"
-            )
-        with sim_c2:
-            sel_windows = st.multiselect(
-                "选择要对比的历史周期（默认全选）：",
-                ["3天", "7天", "15天", "30天"],
-                default=["3天", "7天", "15天", "30天"],
-                key="sim_win_sel"
-            )
-            st.caption("🎨 颜色分区提示：🔵**3天** ｜ 🟢**7天** ｜ 🟡**15天** ｜ 🟣**30天**，表头分色 + 加粗竖线一目了然。")
+        st.markdown("#### 🧮 排粉模拟器（粘贴今日排粉组合，一键透视过去 3天 / 7天 / 15天 / 30天 历史表现）")
+        
+        # 1. 顶部整行放置周期多选与颜色提示
+        sel_windows = st.multiselect(
+            "选择要对比的历史周期（默认全选）：",
+            ["3天", "7天", "15天", "30天"],
+            default=["3天", "7天", "15天", "30天"],
+            key="sim_win_sel"
+        )
+        st.caption("🎨 表头颜色分区提示：🔵**3天** ｜ 🟢**7天** ｜ 🟡**15天** ｜ 🟣**30天**，不限粘贴条数，粘贴后点击下方蓝色按钮即可出表。")
 
-        if sim_raw.strip() and sel_windows:
+        # 2. 全宽加高超大输入框（支持粘贴几百上千条）
+        sim_raw = st.text_area(
+            "直接从表格复制【渠道  打手  姿势】三列粘贴到下方（支持 Tab 分隔或空格分隔，每行一组）：",
+            height=260,
+            placeholder="例如：\n懂\t叶安\tq站\n阿索洛\t小七\t抖音直播\n七百万\t阿杰\t快手私信\n（支持一次性粘贴几十、几百甚至上千条组合...）",
+            key="sim_paste_box"
+        )
+
+        # 3. 醒目的搜索按钮 + 清空按钮
+        b_col1, b_col2, b_col3 = st.columns([2.5, 1.5, 6.0])
+        with b_col1:
+            run_sim_btn = st.button("🔍 开始匹配搜索", type="primary", use_container_width=True, key="run_sim_search")
+        with b_col2:
+            if st.button("🗑️ 清空重贴", use_container_width=True, key="clear_sim_box"):
+                st.session_state["sim_paste_box"] = ""
+                st.session_state["sim_active_text"] = ""
+                st.rerun()
+
+        if run_sim_btn:
+            st.session_state["sim_active_text"] = sim_raw
+
+        active_text = st.session_state.get("sim_active_text", "")
+        if active_text.strip() and sel_windows:
             import re
             pairs = []
-            for line in sim_raw.strip().split('\n'):
+            for line in active_text.strip().split('\n'):
                 parts = [p.strip() for p in (line.split('\t') if '\t' in line else re.split(r'\s+', line.strip())) if p.strip()]
                 if len(parts) >= 3:
                     pairs.append((parts[0], parts[1], parts[2]))
             if not pairs:
                 st.warning("⚠️ 未识别到有效的【渠道 打手 姿势】三列数据，请确保每行包含这 3 项。")
             else:
+                st.success(f"✅ 已成功识别 **{len(pairs)}** 组排粉组合，对比结果如下：")
                 base_sim = pd.DataFrame(pairs, columns=["渠道", "打手", "姿势"])
                 win_days = {"3天": 2, "7天": 6, "15天": 14, "30天": 29}
                 out_df = base_sim.copy()
@@ -617,9 +633,10 @@ else:
                         f"总客损 **{sloss}** ｜ 三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}**"
                     )
 
-                render_native_fast_table(out_df, max_rows=1000, tbl_id="tab5_sim")
+                render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim")
                 for line_info in tot_summaries:
                     st.info(line_info)
+
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
