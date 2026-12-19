@@ -499,7 +499,10 @@ else:
     )
     st.divider()
 
-    if view_tab == "📅 每日渠道-打手-姿势数据":
+     date_opts = list(daily_summary['当天日期'].unique())
+     default_dt_list = [bj_today_str] + [d for d in date_opts if d != bj_today_str] + ["全部日期"] if bj_today_str in date_opts else (date_opts + ["全部日期"] if date_opts else ["全部日期"])
+     with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", default_dt_list, key="d_dt")
+
         f1, f2, f3 = st.columns(3)
         with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
         with f2: sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
