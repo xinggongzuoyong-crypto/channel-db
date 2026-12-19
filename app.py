@@ -315,8 +315,7 @@ else:
 
         def build_rank_table(group_cols):
             r_agg = df_rank.groupby(group_cols, as_index=False).agg(粉量=('fans', 'sum'), 三充=('third_pay', 'sum'), 总客损=('customer_loss', 'sum'))
-            r_agg = r_agg[~((r_agg['粉量'] == 0) & (r_agg['总客损'] == 0))]
-            r_agg = r_agg[r_agg['粉量'] >= min_req].copy()
+            r_agg = r_agg[(r_agg['总客损'] > 0) & (r_agg['粉量'] >= min_req)].copy()
             r_agg['三单客损'] = (r_agg['总客损'] / r_agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
             res_cost = r_agg['粉量'] * fan_price
             r_agg['倍数'] = (r_agg['总客损'] / res_cost.replace(0, pd.NA)).fillna(0).round(1)
