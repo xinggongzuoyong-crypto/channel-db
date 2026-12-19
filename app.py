@@ -4,6 +4,7 @@ from supabase import create_client
 from datetime import timedelta
 from openai import OpenAI
 from sync import run_sync
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
@@ -12,7 +13,20 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 st.set_page_config(page_title="渠道投放智能分析 & AI客服", layout="wide")
 st.title("📊 渠道投放数据中心 & AI 数据分析客服")
 
-with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动更新 · 换月直接在此更换新链接）", expanded=True):
+# 缓存云端数据，切换筛选和周期时 0.1 秒秒开，不再重复加载
+@st.cache_data(ttl=300, show_spinner="正在加载最新云端数据...")
+def load_all_data():
+    all_data = []
+    start_idx = 0
+    while True:
+        res = supabase.table("channel_stats").select("*").range(start_idx, start_idx + 999).execute()
+        all_data.extend(res.data)
+        if len(res.data) < 1000:
+            break
+        start_idx += 1000
+    return pd.DataFrame(all_data)
+
+with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动更新 · 换月直接在此更换新链接）", expanded=False):
     curr_cfg = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
     saved_url = curr_cfg.data[0]["sheet_url"] if curr_cfg.data else ""
     col_u1, col_u2, col_u3 = st.columns([6.5, 1.7, 1.8])
@@ -28,11 +42,12 @@ with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动�
                 st.warning("请先输入谷歌表格链接！")
             else:
                 supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
-                with st.spinner("正在读取指定分页最新数据..."):
+                with st.spinner("正在同步谷歌表格最新数据..."):
                     try:
                         cnt, msg = run_sync(new_url.strip())
                         if cnt > 0:
-                            st.success(f"✅ {msg}！共同步 {cnt} 条数据（已保留近2个月历史数据）")
+                            st.cache_data.clear()
+                            st.success(f"✅ {msg}！共同步 {cnt} 条数据")
                             st.rerun()
                         else:
                             st.error(msg)
@@ -42,33 +57,26 @@ with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动�
 def process_and_upload(rows_list):
     records = []
     for row_idx, row in enumerate(rows_list):
-        if len(row) < 15:
-            continue
-        try:
-            rec_date = pd.to_datetime(str(row[0]).strip()).strftime('%Y-%m-%d')
-        except:
-            continue
-
+        if len(row) < 15: continue
+        try: rec_date = pd.to_datetime(str(row[0]).strip()).strftime('%Y-%m-%d')
+        except: continue
         def c_int(i):
             if i >= len(row): return 0
             v = str(row[i]).strip().replace(',', '')
             try: return int(float(v)) if v and v not in ["nan", "None"] else 0
             except: return 0
-
         def c_flt(i):
             if i >= len(row): return 0.0
             v = str(row[i]).strip().replace(',', '')
             try: return float(v) if v and v not in ["nan", "None"] else 0.0
             except: return 0.0
-
         def c_str(i, d=""):
             if i >= len(row): return d
             val = str(row[i]).strip()
             return d if val in ["nan", "None", ""] else val
 
-        row_uid = f"{rec_date}_manual_row_{row_idx}"
         records.append({
-            "record_date": rec_date, "return_date": rec_date, "op_id": row_uid,
+            "record_date": rec_date, "return_date": rec_date, "op_id": f"{rec_date}_manual_row_{row_idx}",
             "card_key": c_str(8), "channel": c_str(9, "未知渠道"),
             "operator_name": c_str(10, "未知打手"), "method": c_str(11, "未知姿势"),
             "fans": c_int(12), "downloads": c_int(13), "first_pay": c_int(14),
@@ -80,7 +88,6 @@ def process_and_upload(rows_list):
 with st.sidebar:
     st.header("📥 1. 本地表格补充导入")
     upload_mode = st.radio("选择录入方式：", ["📁 上传 Excel / CSV", "📋 粘贴文本行"], horizontal=True)
-
     if upload_mode == "📁 上传 Excel / CSV":
         uploaded_file = st.file_uploader("拖入统计表 (.xlsx / .csv)", type=["xlsx", "xls", "csv"])
         if uploaded_file is not None:
@@ -91,10 +98,9 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
+                        st.cache_data.clear()
                         st.success(f"✅ 成功导入 {len(records)} 条明细数据！")
                         st.rerun()
-                    else:
-                        st.warning("⚠️ 未识别到有效数据，请检查表格格式。")
                 except Exception as e:
                     st.error(f"❌ 表格读取失败：{e}")
     else:
@@ -107,6 +113,7 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
+                        st.cache_data.clear()
                         st.success(f"✅ 成功导入 {len(records)} 条数据！")
                         st.rerun()
                 except Exception as e:
@@ -121,7 +128,6 @@ with st.sidebar:
     st.header("🗑️ 3. 数据清理")
     if "confirm_clear_mode" not in st.session_state:
         st.session_state.confirm_clear_mode = False
-
     if not st.session_state.confirm_clear_mode:
         if st.button("🗑️ 清空所有数据", use_container_width=True):
             st.session_state.confirm_clear_mode = True
@@ -132,6 +138,7 @@ with st.sidebar:
         with col_c1:
             if st.button("✅ 确认清除", type="primary", use_container_width=True):
                 supabase.table("channel_stats").delete().neq("op_id", "").execute()
+                st.cache_data.clear()
                 st.session_state.confirm_clear_mode = False
                 st.success("已全部清空！")
                 st.rerun()
@@ -139,52 +146,36 @@ with st.sidebar:
             if st.button("❌ 取消", use_container_width=True):
                 st.session_state.confirm_clear_mode = False
                 st.rerun()
-all_data = []
-start_idx = 0
-while True:
-    res = supabase.table("channel_stats").select("*").range(start_idx, start_idx + 999).execute()
-    all_data.extend(res.data)
-    if len(res.data) < 1000:
-        break
-    start_idx += 1000
+df = load_all_data()
 
-df = pd.DataFrame(all_data)
-
-def render_selectable_table(target_df, table_key):
-    summary_placeholder = st.empty()
-    full_height = len(target_df) * 35 + 42
-    event = st.dataframe(
-        target_df,
-        key=table_key,
-        use_container_width=True,
-        height=full_height,
-        hide_index=True,
-        on_select="rerun",
-        selection_mode=["multi-cell", "multi-row"]
+# 纯前端极速表格组件：按住鼠标拖拽框选任意数字格，底部状态栏秒出总和，绝不刷新网页
+def render_fast_excel_table(target_df, key_name, auto_height=True):
+    gb = GridOptionsBuilder.from_dataframe(target_df)
+    gb.configure_default_column(resizable=True, sortable=True, filter=True)
+    gb.configure_grid_options(
+        enableRangeSelection=True,
+        statusBar={
+            "statusPanels": [
+                {"statusPanel": "agTotalAndFilteredRowCountComponent", "align": "left"},
+                {"statusPanel": "agAggregationComponent", "align": "right"}
+            ]
+        }
     )
-    if event and event.selection:
-        cells = event.selection.get("cells", [])
-        rows = event.selection.get("rows", [])
-        nums = []
-        if cells:
-            for r_idx, col_name in cells:
-                val = target_df.iloc[r_idx][col_name]
-                if isinstance(val, (int, float)) and not pd.isna(val):
-                    nums.append(float(val))
-        elif rows:
-            num_cols = ["进粉", "下载", "首充", "一单", "三充", "四充", "五充", "六充", "客损"]
-            for r_idx in rows:
-                for c in num_cols:
-                    if c in target_df.columns:
-                        nums.append(float(target_df.iloc[r_idx][c]))
-        if nums:
-            total_val = sum(nums)
-            total_str = f"{int(total_val)}" if total_val.is_integer() else f"{total_val:.2f}"
-            avg_val = total_val / len(nums)
-            summary_placeholder.info(
-                f"🧮 **已框选 {len(nums)} 个数字格** ｜ "
-                f"求和 (SUM)：**{total_str}** ｜ 平均值：**{avg_val:.2f}**"
-            )
+    if auto_height and len(target_df) <= 150:
+        gb.configure_grid_options(domLayout='autoHeight')
+        grid_height = None
+    else:
+        grid_height = 750
+
+    AgGrid(
+        target_df,
+        gridOptions=gb.build(),
+        height=grid_height,
+        fit_columns_on_grid_load=True,
+        update_on=[],
+        enable_enterprise_modules=True,
+        key=key_name
+    )
 
 if df.empty:
     st.info("👋 云端数据库连接成功！请在上方输入当月谷歌表格链接并点击【立即手动同步】，或在左侧上传本地 Excel 表格。")
@@ -193,7 +184,7 @@ else:
     if 'fans' not in df.columns: df['fans'] = 0
     latest_date = df['record_date'].max()
 
-    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 按住鼠标在表格格子上直接拖拽框选，即可在上方实时统计总和）")
+    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 按住鼠标在表格格子上直接拖拽框选，表格右下角秒出总和与平均值，绝不卡顿）")
     period = st.radio("⏱️ 选择统计周期（严格按【当天日期】筛选）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
     if period == "近3天总数据":
         df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
@@ -237,13 +228,13 @@ else:
     with tab1:
         sel_ch_d = st.selectbox("按渠道筛选每日数据：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
         show_d = daily_summary if sel_ch_d == "全部渠道" else daily_summary[daily_summary['channel'] == sel_ch_d]
-        render_selectable_table(show_d, "tbl_daily")
+        render_fast_excel_table(show_d, "ag_daily", auto_height=False)
     with tab2:
         sel_ch = st.selectbox("按渠道筛选周期总数据：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
         show_df = detail_summary if sel_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_ch]
-        render_selectable_table(show_df, "tbl_detail")
+        render_fast_excel_table(show_df, "ag_detail", auto_height=True)
     with tab3:
-        render_selectable_table(channel_summary, "tbl_channel")
+        render_fast_excel_table(channel_summary, "ag_channel", auto_height=True)
     with tab4:
         st.subheader("🤖 AI 数据分析客服")
         if "messages" not in st.session_state:
