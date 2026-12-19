@@ -71,7 +71,12 @@ def run_sync(custom_url=None):
         cutoff_date = (datetime.now() - timedelta(days=65)).strftime('%Y-%m-%d')
         supabase.table("channel_stats").delete().lt("record_date", cutoff_date).execute()
         
+        # 记录精确到秒的上次更新时间（按北京时间 UTC+8，如需改其他时区把 hours=8 改掉即可）
+        now_str = (datetime.utcnow() + timedelta(hours=8)).strftime('%Y-%m-%d %H:%M:%S')
+        supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
+        
     return len(records), "同步成功"
+
 
 if __name__ == "__main__":
     cnt, msg = run_sync()
