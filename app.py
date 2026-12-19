@@ -361,6 +361,29 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
         rows_html.append(f"<tr>{''.join(tds)}</tr>")
 
+    if not target_df.empty and ("进粉" in target_df.columns or "粉量" in target_df.columns):
+        fan_col = "进粉" if "进粉" in target_df.columns else "粉量"
+        loss_col = "客损" if "客损" in target_df.columns else "总客损"
+        t_fans = int(target_df[fan_col].sum())
+        t_dl = int(target_df["下载"].sum()) if "下载" in target_df.columns else 0
+        t_p1 = int(target_df["首充"].sum()) if "首充" in target_df.columns else 0
+        t_bp1 = int(target_df["大首充"].sum()) if "大首充" in target_df.columns else 0
+        t_p3 = int(target_df["三充"].sum()) if "三充" in target_df.columns else 0
+        t_bp3 = int(target_df["大三充"].sum()) if "大三充" in target_df.columns else 0
+        t_loss = round(float(target_df[loss_col].sum()), 1)
+        t_cost = int(target_df["资源费"].sum()) if "资源费" in target_df.columns else int(round(t_fans * fan_price))
+        t_mult = round(t_loss / t_cost, 1) if t_cost > 0 else 0.0
+        bp1_pct = round(t_bp1 / t_p1 * 100, 1) if t_p1 > 0 else 0.0
+        bp3_pct = round(t_bp3 / t_p3 * 100, 1) if t_p3 > 0 else 0.0
+
+        if "进粉" in target_df.columns:
+            st.info(
+                f"📊 **当前筛选全部 {len(target_df)} 条总计** ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
+                f"首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ 三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
+            )
+        else:
+            st.info(f"📊 **当前筛选全部 {len(target_df)} 条总计** ｜ 粉量：**{t_fans}** ｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**")
+
     exact_height = min(len(display_df) * 29 + 76, 1360)
     html_code = f"""
     <!DOCTYPE html>
@@ -380,7 +403,6 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         td.sel-b {{ border-bottom: 2px solid #2563eb !important; }}
         td.sel-l {{ border-left: 2px solid #2563eb !important; }}
         td.sel-r {{ border-right: 2px solid #2563eb !important; }}
-
         .status-bar {{ height: 32px; background: #f1f5f9; border-top: 1px solid #cbd5e1; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: #334155; }}
         .status-bar b {{ color: #0f172a; font-size: 13.5px; }}
         .sum-highlight {{ color: #15803d !important; font-size: 14.5px !important; }}
@@ -412,7 +434,6 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         function clearSel() {{
             tbl.querySelectorAll('td.sel').forEach(el => el.classList.remove('sel', 'sel-t', 'sel-b', 'sel-l', 'sel-r'));
         }}
-
 
         function getSelectedTSV() {{
             if (!selBounds) return "";
@@ -500,7 +521,6 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             }}
             updateSum();
         }}
-
 
         tbl.addEventListener('mousedown', (e) => {{
             const td = e.target.closest('td');
