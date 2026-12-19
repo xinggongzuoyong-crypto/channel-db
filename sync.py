@@ -119,5 +119,10 @@ def run_sync(custom_url=None):
         cutoff_date = (datetime.now() - timedelta(days=65)).strftime('%Y-%m-%d')
         supabase.table("channel_stats").delete().lt("record_date", cutoff_date).execute()
         
+        # 记录精确到秒的当地时间 (UTC+6:30)，手动同步和每15分钟自动同步均生效
+        now_str = (datetime.utcnow() + timedelta(hours=6, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+        supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
+        
     return len(records), f"同步成功（含大龄记录 {age_count} 条）"
+
 
