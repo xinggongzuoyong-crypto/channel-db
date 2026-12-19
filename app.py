@@ -569,6 +569,11 @@ else:
         st.caption("🎨 表头颜色分区提示：🔵**3天** ｜ 🟢**7天** ｜ 🟡**15天** ｜ 🟣**30天**，不限粘贴条数，粘贴后点击下方蓝色按钮即可出表。")
 
         # 2. 全宽加高超大输入框（支持粘贴几百上千条）
+        def clear_sim_callback():
+            st.session_state["sim_paste_box"] = ""
+            st.session_state["sim_active_text"] = ""
+
+        # 2. 全宽加高超大输入框（支持粘贴几百上千条）
         sim_raw = st.text_area(
             "直接从表格复制【渠道  打手  姿势】三列粘贴到下方（支持 Tab 分隔或空格分隔，每行一组）：",
             height=260,
@@ -581,10 +586,8 @@ else:
         with b_col1:
             run_sim_btn = st.button("🔍 开始匹配搜索", type="primary", use_container_width=True, key="run_sim_search")
         with b_col2:
-            if st.button("🗑️ 清空重贴", use_container_width=True, key="clear_sim_box"):
-                st.session_state["sim_paste_box"] = ""
-                st.session_state["sim_active_text"] = ""
-                st.rerun()
+            st.button("🗑️ 清空重贴", use_container_width=True, key="clear_sim_box", on_click=clear_sim_callback)
+
 
         if run_sim_btn:
             st.session_state["sim_active_text"] = sim_raw
