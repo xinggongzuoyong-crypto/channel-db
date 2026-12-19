@@ -35,7 +35,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 团队注册与登录门禁（邀请码：DLJT） =================
 if "logged_in_user" not in st.session_state:
     st.session_state.logged_in_user = None
 
@@ -180,7 +179,7 @@ with st.sidebar:
 
     st.divider()
     st.markdown("**⚙️ 统计参数**")
-    period = st.radio("统计周期（按北京时间）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=False)
+    period = st.radio("统计周期（按北京时间）：", ["全部历史总数据", "本月总数据", "近3天总数据", "近7天总数据", "近30天总数据"], horizontal=False)
     fan_price = st.number_input("💰 平均粉单价（永久保存）：", min_value=0.0, value=saved_fp, step=0.5, format="%.2f")
     if abs(fan_price - saved_fp) > 1e-6:
         supabase.table("app_config").upsert({"id": 1, "fan_price": float(fan_price)}).execute()
@@ -310,7 +309,16 @@ def compute_all_tables(_df, period_str, f_price, bj_today_str):
     )
     daily_sum = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-    df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=2))] if period_str == "近3天总数据" else (_df[_df['record_date'] >= (bj_today_dt - timedelta(days=6))] if period_str == "近7天总数据" else _df)
+    if period_str == "本月总数据":
+        df_f = _df[_df['record_date'] >= bj_today_dt.replace(day=1)]
+    elif period_str == "近3天总数据":
+        df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=2))]
+    elif period_str == "近7天总数据":
+        df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=6))]
+    elif period_str == "近30天总数据":
+        df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=29))]
+    else:
+        df_f = _df
 
     def calc_sum(g_cols):
         agg = df_f.groupby(g_cols, as_index=False).agg(
@@ -323,7 +331,9 @@ def compute_all_tables(_df, period_str, f_price, bj_today_str):
 
     ch_sum = calc_sum(['channel']).sort_values(by='客损', ascending=False)
     det_sum = calc_sum(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
-    return _df, bj_today_dt, daily_sum, det_sum, ch_sum
+    ch_daily_sum = calc_sum(['当天日期', 'channel']).sort_values(by=['当天日期', '客损'], ascending=[False, False])
+    det_daily_sum = calc_sum(['当天日期', 'channel', 'operator_name', 'method']).sort_values(by=['当天日期', '客损'], ascending=[False, False])
+    return _df, bj_today_dt, daily_sum, det_sum, ch_sum, det_daily_sum, ch_daily_sum
 def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     rename_map = {
         "channel": "渠道", "operator_name": "打手", "method": "姿势",
@@ -574,7 +584,8 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
 if df.empty:
     st.info("👋 暂无数据！请点击左侧边栏底部【🔄 谷歌表格同步设置】粘贴表格链接并同步，或展开【📥 本地表格补充导入】上传 Excel。")
 else:
-    df, bj_today_dt, daily_summary, detail_summary, channel_summary = compute_all_tables(df, period, fan_price, bj_today_str)
+    df, bj_today_dt, daily_summary, detail_summary, channel_summary, det_daily_summary, ch_daily_summary = compute_all_tables(df, period, fan_price, bj_today_str)
+    is_recent_multi = period in ["近3天总数据", "近7天总数据", "近30天总数据"]
 
     if view_tab == "📅 每日渠道-打手-姿势数据":
         f1, f2, f3 = st.columns(3)
@@ -598,12 +609,29 @@ else:
             op_opts2 = detail_summary['operator_name'].unique() if sel_p_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_p_ch]['operator_name'].unique()
             sel_p_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts2), key="p_op")
         show_df = detail_summary
-        if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
-        if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
+        show_daily_df = det_daily_summary
+        if sel_p_ch != "全部渠道":
+            show_df = show_df[show_df['channel'] == sel_p_ch]
+            show_daily_df = show_daily_df[show_daily_df['channel'] == sel_p_ch]
+        if sel_p_op != "全部打手":
+            show_df = show_df[show_df['operator_name'] == sel_p_op]
+            show_daily_df = show_daily_df[show_daily_df['operator_name'] == sel_p_op]
+        if is_recent_multi:
+            st.markdown(f"#### 📊 {period}汇总")
         render_native_fast_table(show_df, max_rows=1000, tbl_id="tab2")
+        if is_recent_multi:
+            st.divider()
+            st.markdown(f"#### 📅 {period} · 每日带日期明细")
+            render_native_fast_table(show_daily_df, max_rows=2000, tbl_id="tab2_daily")
 
     elif view_tab == "🏆 渠道大盘总数据":
+        if is_recent_multi:
+            st.markdown(f"#### 🏆 {period}渠道总汇总")
         render_native_fast_table(channel_summary, max_rows=1000, tbl_id="tab3")
+        if is_recent_multi:
+            st.divider()
+            st.markdown(f"#### 📅 {period} · 渠道每日带日期明细")
+            render_native_fast_table(ch_daily_summary, max_rows=2000, tbl_id="tab3_daily")
 
     elif view_tab == "🏅 资源排行榜":
         rank_period = st.radio("📊 选择排行榜周期（严格按北京时间计算）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
@@ -716,7 +744,6 @@ else:
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim")
                 for line_info in tot_summaries:
                     st.info(line_info)
-
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
@@ -815,6 +842,7 @@ else:
 
                                 mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
                                 sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)，大首充/大三充指年龄大于23岁(24岁及以上)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
+                                ctx = f"粉单价：{fan_price} | 当前北京时间：{bj_clock_str}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n
                                 ctx = f"粉单价：{fan_price} | 当前北京时间：{bj_clock_str}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
 
                                 res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
