@@ -778,11 +778,11 @@ else:
                     const isBtnOnly = targetEl.querySelector('button') && !targetEl.querySelector('textarea');
                     if (isBtnOnly) {
                         Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "52px", right: "24px", zIndex: "99999", width: "auto"
+                            position: "fixed", bottom: "80px", right: "24px", zIndex: "99999", width: "auto"
                         });
                     } else {
                         Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "52px", right: "24px", zIndex: "99999",
+                            position: "fixed", bottom: "80px", right: "24px", zIndex: "99999",
                             width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
                             maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
                             borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
