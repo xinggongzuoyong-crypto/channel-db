@@ -22,13 +22,12 @@ st.markdown("""
 <style>
     .block-container { padding-top: 1.0rem !important; padding-bottom: 3.5rem !important; max-width: 98% !important; }
     header[data-testid="stHeader"] { background: transparent !important; }
-    button[data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"] { pointer-events: auto !important; visibility: visible !important; display: flex !important; }
-
-    [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
-    .stAppDeployButton, #MainMenu, footer, [data-testid="manage-app-button"],
-    div[class*="viewerBadge_container"], div[class*="StatusWidget"] {
+    [data-testid="stAppDeployButton"], .stAppDeployButton, #MainMenu, footer,
+    [data-testid="stStatusWidget"], [data-testid="manage-app-button"],
+    div[class*="viewerBadge_container"] {
         display: none !important; visibility: hidden !important;
     }
+
     section[data-testid="stSidebar"] > div:first-child { padding-top: 1.2rem !important; }
     section[data-testid="stSidebar"] div[role="radiogroup"] label {
         padding: 6px 10px; border-radius: 6px; margin-bottom: 2px; transition: background 0.15s;
