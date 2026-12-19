@@ -21,7 +21,7 @@ with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动�
         new_url = st.text_input("当月谷歌表格链接：", value=saved_url, label_visibility="collapsed", placeholder="在此粘贴当月谷歌表格链接（需将共享权限设为：知道链接的所有人可查看）")
     with col_u2:
         if st.button("💾 保存新链接", use_container_width=True):
-    xlsx_url = "https://docs." + "https://google.com" + f"{sheet_id}/export?format=xlsx"
+            supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
             st.success("✅ 链接已保存！云端每15分钟将自动同步此表。")
     with col_u3:
         if st.button("🔄 立即手动同步", type="primary", use_container_width=True):
