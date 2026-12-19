@@ -199,7 +199,7 @@ function(params) {
 }
 """)
 
-def render_native_fast_table(target_df, max_rows=300):
+def render_native_fast_table(target_df, max_rows=100):
     if not target_df.empty and "进粉" in target_df.columns:
         t_fans = int(target_df["进粉"].sum())
         t_dl = int(target_df["下载"].sum())
