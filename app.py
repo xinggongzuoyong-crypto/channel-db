@@ -187,12 +187,11 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         }
     }
     
-    if enable_pagination and len(display_df) > 100:
-        gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=100)
-        exact_height = 100 * 28 + 135
-    else:
-        row_cnt = max(len(display_df), 1)
-        exact_height = row_cnt * 28 + 125
+ if enable_pagination and len(display_df) > 100:
+     gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=100)
+ row_cnt = max(len(display_df), 1)
+ exact_height = min(row_cnt * 28 + 125, 620)
+
 
     gb.configure_grid_options(**grid_opts)
     AgGrid(
