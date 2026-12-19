@@ -203,10 +203,23 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         update_on=[],
         enable_enterprise_modules=True,
         custom_css={
+
             ".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {
                 "display": "none !important"
+            },
+            ".ag-status-bar": {
+                "position": "fixed !important",
+                "bottom": "0 !important",
+                "left": "0 !important",
+                "right": "0 !important",
+                "z-index": "9999 !important",
+                "background-color": "#f8f9fa !important",
+                "border-top": "2px solid #1f77b4 !important",
+                "padding": "6px 24px !important",
+                "box-shadow": "0 -2px 10px rgba(0,0,0,0.08) !important"
             }
         },
+
         key=key_name
     )
 
