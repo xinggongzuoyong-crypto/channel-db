@@ -613,7 +613,8 @@ else:
                     sub_d = df[df['record_date'] >= (bj_today_dt - timedelta(days=win_days[w_label]))]
                     agg = sub_d.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(
                         _fans=('fans', 'sum'), _dl=('downloads', 'sum'), _p1=('first_pay', 'sum'),
-                        _bp1=('big_first_pay', 'sum'), _p3=('third_pay', 'sum'), _loss=('customer_loss', 'sum')
+                        _bp1=('big_first_pay', 'sum'), _p3=('third_pay', 'sum'), _bp3=('big_third_pay', 'sum'),
+                        _loss=('customer_loss', 'sum')
                     )
                     m = base_sim.merge(agg, left_on=["渠道", "打手", "姿势"], right_on=["channel", "operator_name", "method"], how="left").fillna(0)
                     cost_s = m['_fans'] * fan_price
@@ -627,13 +628,13 @@ else:
                     sf = int(m['_fans'].sum())
                     sdl = int(m['_dl'].sum())
                     sp1, sbp1 = int(m['_p1'].sum()), int(m['_bp1'].sum())
-                    sp3 = int(m['_p3'].sum())
+                    sp3, sbp3 = int(m['_p3'].sum()), int(m['_bp3'].sum())
                     sloss = round(float(m['_loss'].sum()), 1)
                     scost = sf * fan_price
                     tot_summaries.append(
                         f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 下载率 **{round(sdl/sf*100,2) if sf>0 else 0}%** ｜ "
-                        f"大首冲占比 **{round(sbp1/sp1*100,1) if sp1>0 else 0}%** ｜ 三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ "
-                        f"总客损 **{sloss}** ｜ 三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}**"
+                        f"大首冲占比 **{round(sbp1/sp1*100,1) if sp1>0 else 0}%** ｜ 大三单占比 **{round(sbp3/sp3*100,1) if sp3>0 else 0}%** ｜ "
+                        f"三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ 总客损 **{sloss}** ｜ 三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}**"
                     )
 
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim")
