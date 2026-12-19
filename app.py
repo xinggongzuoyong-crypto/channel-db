@@ -292,10 +292,17 @@ else:
     with tab4:
         rank_period = st.radio("📊 选择排行榜周期（最高以近30天数据为基准）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
         days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
+        min_fans_map = {"近30天排行": 2000, "15天排行": 1000, "7天排行": 500, "3天排行": 1}
+        min_req = min_fans_map[rank_period]
+
         df_rank = df[df['record_date'] >= (latest_date - timedelta(days=days_map[rank_period]))]
 
         def build_rank_table(group_cols):
             r_agg = df_rank.groupby(group_cols, as_index=False).agg(粉量=('fans', 'sum'), 三充=('third_pay', 'sum'), 总客损=('customer_loss', 'sum'))
+            # 过滤掉 0粉量且0客损 的无效记录，并严格执行各周期最低上榜粉量门槛
+            r_agg = r_agg[~((r_agg['粉量'] == 0) & (r_agg['总客损'] == 0))]
+            r_agg = r_agg[r_agg['粉量'] >= min_req].copy()
+
             r_agg['三单客损'] = (r_agg['总客损'] / r_agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
             res_cost = r_agg['粉量'] * fan_price
             r_agg['倍数'] = (r_agg['总客损'] / res_cost.replace(0, pd.NA)).fillna(0).round(1)
@@ -305,6 +312,8 @@ else:
 
         if fan_price <= 0:
             st.warning("💡 提示：请在顶部【💰 平均粉单价】输入当前单价，系统将立刻按倍数从高到低自动排名！")
+        else:
+            st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0粉0客损自动剔除）")
 
         st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
         render_fast_excel_table(build_rank_table(['channel']), "ag_rank_ch", enable_pagination=False)
