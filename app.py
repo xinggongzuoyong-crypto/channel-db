@@ -38,7 +38,7 @@ with col_t2:
     with st.popover("⚙️ 谷歌表格同步设置", use_container_width=True):
         curr_cfg = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
         saved_url = curr_cfg.data[0]["sheet_url"] if curr_cfg.data else ""
-        new_url = st.text_input("当月谷歌表格链接（需开启知道链接可查看）：", value=saved_url, placeholder="https://google.com...")
+        new_url = st.text_input("当月谷歌表格链接（需开启知道链接可查看）：", value=saved_url, placeholder="粘贴谷歌在线表格网址...")
         c_b1, c_b2 = st.columns(2)
         with c_b1:
             if st.button("💾 保存链接", use_container_width=True):
@@ -170,15 +170,17 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
     gb = GridOptionsBuilder.from_dataframe(display_df)
     gb.configure_default_column(resizable=True, sortable=True, filter=False, suppressMenu=True, minWidth=30, flex=0.55)
     for col in display_df.columns:
-        if col == "姿势":
+        if col == "排名":
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=42, flex=0.45)
+        elif col == "姿势":
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=90, flex=1.75)
         elif col in ["渠道", "打手"]:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=46, flex=0.72)
         elif col == "当天日期":
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=66, flex=0.9)
-        elif col == "预估资源倍数":
+        elif col in ["预估资源倍数", "倍数"]:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75, cellStyle=ratio_cell_style)
-        elif col in ["客损", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "三单客损"]:
+        elif col in ["客损", "总客损", "粉量", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "三单客损"]:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=44, flex=0.72)
         else:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=30, flex=0.52)
@@ -211,7 +213,6 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         custom_css={".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {"display": "none !important"}},
         key=key_name
     )
-
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
@@ -260,7 +261,7 @@ else:
     )
     daily_summary = add_ratios(daily_agg).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-    tab1, tab2, tab3, tab4 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🤖 AI 数据分析客服"])
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🤖 AI 数据分析客服"])
     with tab1:
         f1, f2, f3 = st.columns(3)
         with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
@@ -289,6 +290,37 @@ else:
         render_fast_excel_table(channel_summary, "ag_channel", enable_pagination=False)
 
     with tab4:
+        rank_period = st.radio("📊 选择排行榜周期（最高以近30天数据为基准）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
+        days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
+        df_rank = df[df['record_date'] >= (latest_date - timedelta(days=days_map[rank_period]))]
+
+        def build_rank_table(group_cols):
+            r_agg = df_rank.groupby(group_cols, as_index=False).agg(粉量=('fans', 'sum'), 三充=('third_pay', 'sum'), 总客损=('customer_loss', 'sum'))
+            r_agg['三单客损'] = (r_agg['总客损'] / r_agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+            res_cost = r_agg['粉量'] * fan_price
+            r_agg['倍数'] = (r_agg['总客损'] / res_cost.replace(0, pd.NA)).fillna(0).round(1)
+            r_agg = r_agg.sort_values(by=['倍数', '总客损'], ascending=[False, False]).reset_index(drop=True)
+            r_agg.insert(0, '排名', range(1, len(r_agg) + 1))
+            return r_agg[['排名'] + group_cols + ['粉量', '总客损', '三单客损', '倍数']]
+
+        if fan_price <= 0:
+            st.warning("💡 提示：请在顶部【💰 平均粉单价】输入当前单价，系统将立刻按倍数从高到低自动排名！")
+
+        st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
+        render_fast_excel_table(build_rank_table(['channel']), "ag_rank_ch", enable_pagination=False)
+
+        st.divider()
+        col_r1, col_r2 = st.columns([6, 4])
+        with col_r1: st.markdown(f"#### 🎯 打手排行榜（{rank_period}）")
+        with col_r2: sel_r_ch = st.selectbox("按渠道筛选打手榜（仅自己可见）：", ["全部渠道"] + list(df_rank['channel'].unique()), key="r_ch_filter")
+        
+        op_rank_df = build_rank_table(['channel', 'operator_name', 'method'])
+        if sel_r_ch != "全部渠道":
+            op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
+            op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
+        render_fast_excel_table(op_rank_df, "ag_rank_op", enable_pagination=False)
+
+    with tab5:
         if "messages" not in st.session_state:
             st.session_state.messages = [{"role": "assistant", "content": f"你好！我已读取全部累计数据（当前平均粉单价：{fan_price}）。随时向我提问！"}]
         chat_container = st.container(height=420)
