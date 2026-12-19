@@ -435,7 +435,7 @@ else:
                 doc.body.appendChild(openPill);
                 openPill.onclick = () => {
                     const box = doc.querySelector('.ai-floating-box');
-                    if (box) box.style.display = 'flex';
+                    if (box) box.style.display = 'block';
                     openPill.style.display = 'none';
                 };
             }
@@ -451,28 +451,28 @@ else:
                         width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
                         maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
                         borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
-                        display: "flex", flexDirection: "column", overflow: "hidden", paddingTop: "14px"
+                        overflow: "hidden", paddingTop: "14px"
                     });
 
-                    const innerStack = winBox.querySelector('div[data-testid="stVerticalBlock"]');
-                    if (innerStack) {
-                        innerStack.style.height = "100%";
-                        innerStack.style.display = "flex";
-                        innerStack.style.flexDirection = "column";
-                        const scrollMsgBox = innerStack.querySelector('div[data-testid="stVerticalBlockBorderWrapper"] > div > div[style*="overflow"]');
-                        if (scrollMsgBox) {
-                            scrollMsgBox.style.height = "auto";
-                            scrollMsgBox.style.flex = "1 1 auto";
-                            scrollMsgBox.style.maxHeight = "none";
+                    // 精准查找内层带 280px 固定高度的聊天消息滚动区，并随外框高度同步拉伸
+                    const syncInnerHeight = (boxHeight) => {
+                        const allDivs = winBox.querySelectorAll('div');
+                        for (let d of allDivs) {
+                            if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== winBox) {
+                                const targetH = Math.max(150, boxHeight - 175);
+                                d.style.height = targetH + "px";
+                                d.style.maxHeight = targetH + "px";
+                            }
                         }
-                    }
+                    };
+                    syncInnerHeight(480);
 
                     const resizeHandle = doc.createElement('div');
                     resizeHandle.innerHTML = '↖';
                     resizeHandle.title = '按住左上角可自由扩大/缩小窗口';
                     Object.assign(resizeHandle.style, {
-                        position: 'absolute', top: '2px', left: '4px', width: '22px', height: '22px',
-                        cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '15px',
+                        position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
+                        cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
                         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10',
                         userSelect: 'none'
                     });
@@ -519,6 +519,7 @@ else:
                             winBox.style.height = newH + "px";
                             winBox.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
                             winBox.style.top = (rOrigTop - (newH - rOrigH)) + "px";
+                            syncInnerHeight(newH);
                         } else if (dragging) {
                             winBox.style.left = (ol + e.clientX - sx) + "px";
                             winBox.style.top = (ot + e.clientY - sy) + "px";
