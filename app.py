@@ -390,23 +390,62 @@ else:
                         st.rerun()
 
                 with chat_box.chat_message("assistant"):
-                    with st.spinner("分析中..."):
+                    with st.spinner("正在全库检索全部明细数据并分析..."):
                         try:
                             b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
                             m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
 
-                            df_today = df[df['record_date'] == latest_date]
-                            df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
-                            df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
-                            s_today = f"日期:{latest_date.strftime('%Y-%m-%d')}, 进粉:{int(df_today['fans'].sum())}, 客损:{round(float(df_today['customer_loss'].sum()),1)}, 资源费:{int(df_today['fans'].sum()*fan_price)}"
-                            s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
-                            s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
-                            s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
+                            # 1. 全量每日大盘汇总（涵盖数据库里所有日期，一天不漏）
+                            daily_tot = daily_summary.groupby('当天日期', as_index=False).agg(
+                                进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('first_pay' if 'first_pay' in daily_summary else '首充','sum'),
+                                一单=('一单','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')
+                            ).sort_values('当天日期', ascending=False)
+                            daily_tot['三单客损'] = (daily_tot['客损'] / daily_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                            daily_tot['倍数'] = (daily_tot['客损'] / daily_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+
+                            # 2. 全量渠道总汇总 & 全量打手总汇总（涵盖所有渠道和所有打手）
+                            all_ch_tot = daily_summary.groupby('channel', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
+                            all_ch_tot['倍数'] = (all_ch_tot['客损'] / all_ch_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+
+                            all_op_tot = daily_summary.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
+                            all_op_tot['三单客损'] = (all_op_tot['客损'] / all_op_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                            all_op_tot['倍数'] = (all_op_tot['客损'] / all_op_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
+
+                            # 3. 智能全库钻取：根据提问中的日期（如19号）、渠道名或打手名，从全表提取对应每日明细
+                            matched_daily = daily_summary.copy()
+                            import re
+                            day_nums = re.findall(r'(\d{1,2})[号日]', prompt)
+                            matched_rows = []
+                            if day_nums:
+                                for d_n in day_nums:
+                                    d_pad = d_n.zfill(2)
+                                    sub = matched_daily[matched_daily['当天日期'].str.endswith(f"-{d_pad}")]
+                                    if not sub.empty:
+                                        matched_rows.append(sub)
+                            # 按渠道或打手关键词钻取
+                            for ch_name in daily_summary['channel'].unique():
+                                if str(ch_name) in prompt:
+                                    matched_rows.append(matched_daily[matched_daily['channel'] == ch_name].head(120))
+                            for op_name in daily_summary['operator_name'].unique():
+                                if len(str(op_name)) >= 2 and str(op_name) in prompt:
+                                    matched_rows.append(matched_daily[matched_daily['operator_name'] == op_name].head(120))
+
+                            drill_text = ""
+                            if matched_rows:
+                                drill_df = pd.concat(matched_rows).drop_duplicates().head(250)
+                                drill_text = f"\n【针对你提问精准提取的原始每日明细（共{len(drill_df)}条）】：\n{drill_df[['当天日期','channel','operator_name','method','进粉','下载','首充','一单','三充','客损','资源费','三单客损','预估资源倍数']].to_csv(index=False)}"
 
                             mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
-                            sys_instruction = f"你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
-                            ctx = f"粉单价：{fan_price}\n【大盘总计】：今天({s_today}) | 近3天({s_3d}) | 近7天({s_7d}) | 全部({s_all})\n【今日({latest_date.strftime('%Y-%m-%d')})明细】：\n{daily_summary[daily_summary['当天日期']==latest_date.strftime('%Y-%m-%d')][['channel','operator_name','method','进粉','三充','客损','资源费','三单客损','预估资源倍数']].head(30).to_csv(index=False)}\n【当前周期({period})渠道明细】：\n{channel_summary.to_csv(index=False)}"
+                            sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。基础公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
+                            
+                            ctx = (
+                                f"当前平均粉单价：{fan_price} | 数据最新日期：{latest_date.strftime('%Y-%m-%d')}\n"
+                                f"【全库所有日期每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n"
+                                f"【全库所有渠道累计汇总】：\n{all_ch_tot.to_csv(index=False)}\n"
+                                f"【全库所有打手-姿势累计汇总（按客损排序前150）】：\n{all_op_tot.head(150).to_csv(index=False)}"
+                                f"{drill_text}"
+                            )
                             res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
                             reply = res.choices[0].message.content
                             st.write(reply)
