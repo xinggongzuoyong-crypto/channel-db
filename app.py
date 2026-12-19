@@ -146,29 +146,65 @@ with st.sidebar:
             if st.button("❌ 取消", use_container_width=True):
                 st.session_state.confirm_clear_mode = False
                 st.rerun()
-df = load_all_data()
+                df = load_all_data()
 
-# 纯前端极速表格组件：按住鼠标拖拽框选任意数字格，底部状态栏秒出总和，绝不刷新网页
+# 纯前端极速表格组件（全中文汉化 + 总和置左防遮挡）
 def render_fast_excel_table(target_df, key_name, auto_height=True):
-    gb = GridOptionsBuilder.from_dataframe(target_df)
+    # 将英文列名统一转为中文显示
+    display_df = target_df.rename(columns={
+        "channel": "渠道",
+        "operator_name": "打手",
+        "method": "姿势"
+    })
+    gb = GridOptionsBuilder.from_dataframe(display_df)
     gb.configure_default_column(resizable=True, sortable=True, filter=True)
     gb.configure_grid_options(
         enableRangeSelection=True,
+        localeText={
+            "sum": "总和",
+            "avg": "平均",
+            "count": "计数",
+            "min": "最小",
+            "max": "最大",
+            "totalRows": "总行数",
+            "totalAndFilteredRows": "行数",
+            "more": "更多",
+            "to": "至",
+            "of": "共",
+            "page": "页",
+            "pageSizeSelectorLabel": "每页行数：",
+            "filterOoo": "筛选...",
+            "equals": "等于",
+            "notEqual": "不等于",
+            "contains": "包含",
+            "notContains": "不包含",
+            "startsWith": "开头是",
+            "endsWith": "结尾是",
+            "applyFilter": "确定",
+            "resetFilter": "重置",
+            "clearFilter": "清除"
+        },
         statusBar={
             "statusPanels": [
-                {"statusPanel": "agTotalAndFilteredRowCountComponent", "align": "left"},
-                {"statusPanel": "agAggregationComponent", "align": "right"}
+                {
+                    "statusPanel": "agAggregationComponent",
+                    "align": "left",
+                    "statusPanelParams": {
+                        "aggFuncs": ["sum", "avg", "count"]
+                    }
+                },
+                {"statusPanel": "agTotalAndFilteredRowCountComponent", "align": "right"}
             ]
         }
     )
-    if auto_height and len(target_df) <= 150:
+    if auto_height and len(display_df) <= 150:
         gb.configure_grid_options(domLayout='autoHeight')
         grid_height = None
     else:
         grid_height = 750
 
     AgGrid(
-        target_df,
+        display_df,
         gridOptions=gb.build(),
         height=grid_height,
         fit_columns_on_grid_load=True,
@@ -184,7 +220,7 @@ else:
     if 'fans' not in df.columns: df['fans'] = 0
     latest_date = df['record_date'].max()
 
-    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 按住鼠标在表格格子上直接拖拽框选，表格右下角秒出总和与平均值，绝不卡顿）")
+    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 按住鼠标在表格格子上直接拖拽框选，表格左下角秒出【总和】与【平均】）")
     period = st.radio("⏱️ 选择统计周期（严格按【当天日期】筛选）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
     if period == "近3天总数据":
         df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
