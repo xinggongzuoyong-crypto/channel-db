@@ -134,7 +134,7 @@ with st.sidebar:
     st.divider()
     st.markdown("#### 🤖 AI 客服设置")
     ai_provider = st.selectbox("模型平台", ["OpenRouter (DeepSeek)", "Groq (免费)", "DeepSeek"], label_visibility="collapsed")
-    default_key = "sk-or-v1-" + "eaff4b24d49e824d6eefd374e4ee8a6750616a12f347c281978e31762f8b340f"
+    default_key = "sk-or-v1-" + "3e63c24e32f29ab89a4e621462a44897437bb6a7abf354d7c73b3c951be0321e"
     ai_api_key = st.text_input("输入 API Key", value=default_key, type="password", label_visibility="collapsed")
 
     st.divider()
@@ -388,11 +388,15 @@ else:
                             m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
 
+                            df_today = df[df['record_date'] == latest_date]
                             df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
                             df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
+                            s_today = f"日期:{latest_date.strftime('%Y-%m-%d')}, 进粉:{int(df_today['fans'].sum())}, 客损:{round(float(df_today['customer_loss'].sum()),1)}, 资源费:{int(df_today['fans'].sum()*fan_price)}"
                             s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
                             s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
                             s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
+                            ctx = f"粉单价：{fan_price}\n【大盘总计】：今天/最新({s_today}) | 近3天({s_3d}) | 近7天({s_7d}) | 全部({s_all})\n【今日({latest_date.strftime('%Y-%m-%d')})各渠道明细】：\n{daily_summary[daily_summary['当天日期']==latest_date.strftime('%Y-%m-%d')][['channel','operator_name','method','进粉','三充','客损','资源费','三单客损','预估资源倍数']].head(30).to_csv(index=False)}\n【当前选中周期({period})全部渠道明细】：\n{channel_summary.to_csv(index=False)}"
+
 
                             ctx = f"粉单价：{fan_price}\n【大盘总计】：全部({s_all}) | 近7天({s_7d}) | 近3天({s_3d})\n【当前周期({period})全部渠道明细】：\n{channel_summary.to_csv(index=False)}\n【当前周期打手姿势前50】：\n{detail_summary.head(50).to_csv(index=False)}"
                             res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(保留1位小数)，三单客损=客损/三充(取整)。请基于提供的全部数据精准计算并给出简明落地建议。"}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
