@@ -1,10 +1,10 @@
 import streamlit as st
 import pandas as pd
 from supabase import create_client
-from datetime import timedelta
+from datetime import timedelta, datetime
 from openai import OpenAI
 from sync import run_sync
-from st_aggrid import AgGrid, GridOptionsBuilder
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
@@ -51,12 +51,13 @@ with col_t2:
                     with st.spinner("同步中..."):
                         cnt, msg = run_sync(new_url.strip())
                         if cnt > 0:
+                            now_str = (datetime.utcnow() + timedelta(hours=6, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+                            supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
                             st.cache_data.clear()
                             st.success(f"同步成功（{cnt}条）")
                             st.rerun()
                         else:
                             st.error(msg)
-
 def process_and_upload(rows_list):
     records = []
     for row_idx, row in enumerate(rows_list):
@@ -101,6 +102,8 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
+                        now_str = (datetime.utcnow() + timedelta(hours=6, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+                        supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
                         st.cache_data.clear()
                         st.success(f"成功导入 {len(records)} 条！")
                         st.rerun()
@@ -116,6 +119,8 @@ with st.sidebar:
                     if records:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
+                        now_str = (datetime.utcnow() + timedelta(hours=6, minutes=30)).strftime('%Y-%m-%d %H:%M:%S')
+                        supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
                         st.cache_data.clear()
                         st.success(f"成功导入 {len(records)} 条！")
                         st.rerun()
@@ -149,33 +154,34 @@ with st.sidebar:
                 st.rerun()
 df = load_all_data()
 
+ratio_cell_style = JsCode("""
+function(params) {
+    if (params.value > 3) {
+        return {'backgroundColor': '#d4edda', 'color': '#155724', 'fontWeight': 'bold'};
+    } else if (params.value > 0 && params.value < 2) {
+        return {'backgroundColor': '#f8d7da', 'color': '#721c24', 'fontWeight': 'bold'};
+    }
+    return null;
+}
+""")
+
 def render_fast_excel_table(target_df, key_name, enable_pagination=False):
-    display_df = target_df.rename(columns={
-        "channel": "渠道",
-        "operator_name": "打手",
-        "method": "姿势"
-    })
+    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"})
     gb = GridOptionsBuilder.from_dataframe(display_df)
-    gb.configure_default_column(
-        resizable=True,
-        sortable=True,
-        filter=False,
-        suppressMenu=True,
-        minWidth=32,
-        flex=0.7
-    )
+    gb.configure_default_column(resizable=True, sortable=True, filter=False, suppressMenu=True, minWidth=30, flex=0.55)
     for col in display_df.columns:
         if col == "姿势":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=95, flex=1.8)
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=90, flex=1.75)
         elif col in ["渠道", "打手"]:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75)
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=46, flex=0.72)
         elif col == "当天日期":
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=68, flex=0.95)
-        elif col in ["客损", "下载率(%)", "首充率(%)", "三单客损"]:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=66, flex=0.9)
+        elif col == "预估资源倍数":
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75, cellStyle=ratio_cell_style)
+        elif col in ["客损", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "三单客损"]:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=44, flex=0.72)
         else:
-            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=32, flex=0.58)
-
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=30, flex=0.52)
     
     grid_opts = {
         "enableRangeSelection": True,
@@ -193,40 +199,16 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
             ]
         }
     }
-    
     if enable_pagination and len(display_df) > 300:
         gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=300)
     row_cnt = max(len(display_df), 1)
     exact_height = min(row_cnt * 28 + 125, 780)
 
-
-
     gb.configure_grid_options(**grid_opts)
     AgGrid(
-        display_df,
-        gridOptions=gb.build(),
-        height=exact_height,
-        fit_columns_on_grid_load=True,
-        update_on=[],
-        enable_enterprise_modules=True,
-        custom_css={
-
-            ".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {
-                "display": "none !important"
-            },
-            ".ag-status-bar": {
-                "position": "fixed !important",
-                "bottom": "0 !important",
-                "left": "0 !important",
-                "right": "0 !important",
-                "z-index": "9999 !important",
-                "background-color": "#f8f9fa !important",
-                "border-top": "2px solid #1f77b4 !important",
-                "padding": "6px 24px !important",
-                "box-shadow": "0 -2px 10px rgba(0,0,0,0.08) !important"
-            }
-        },
-
+        display_df, gridOptions=gb.build(), height=exact_height, fit_columns_on_grid_load=True,
+        update_on=[], allow_unsafe_jscode=True, enable_enterprise_modules=True,
+        custom_css={".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {"display": "none !important"}},
         key=key_name
     )
 
@@ -237,26 +219,25 @@ else:
     if 'fans' not in df.columns: df['fans'] = 0
     latest_date = df['record_date'].max()
 
-    col_p1, col_p2 = st.columns([5, 5])
+    col_p1, col_p2, col_p3 = st.columns([3.8, 2.2, 4.0])
     with col_p1:
         period = st.radio("⏱️ 统计周期：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
     with col_p2:
+        fan_price = st.number_input("💰 平均粉单价（自由填写）：", min_value=0.0, value=0.0, step=0.5, format="%.2f")
+    with col_p3:
         cfg_time = supabase.table("app_config").select("last_updated").eq("id", 1).execute()
         last_up = cfg_time.data[0].get("last_updated") if (cfg_time.data and cfg_time.data[0].get("last_updated")) else "暂无记录"
-        st.markdown(f"<div style='text-align:right; color:#666; padding-top:8px; font-size:14px;'>累计 <b>{len(df)}</b> 条 · 最新日期 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 上次更新 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
+        st.markdown(f"<div style='text-align:right; color:#666; padding-top:26px; font-size:13px;'>累计 <b>{len(df)}</b> 条 · 最新 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 上次更新 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
 
-
-    if period == "近3天总数据":
-        df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
-    elif period == "近7天总数据":
-        df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=6))]
-    else:
-        df_filtered = df
+    df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))] if period == "近3天总数据" else (df[df['record_date'] >= (latest_date - timedelta(days=6))] if period == "近7天总数据" else df)
 
     def add_ratios(agg):
         agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
         agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
         agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+        agg['资源费'] = (agg['进粉'] * fan_price).round(0).astype(int)
+        agg['预计三单成本'] = (agg['资源费'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+        agg['预估资源倍数'] = (agg['客损'] / agg['资源费'].replace(0, pd.NA)).fillna(0).round(1)
         return agg
 
     def calc_summary(group_cols):
@@ -279,22 +260,14 @@ else:
     )
     daily_summary = add_ratios(daily_agg).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "📅 每日渠道-打手-姿势数据",
-        "🎯 渠道-打手-姿势周期总数据",
-        "🏆 渠道大盘总数据",
-        "🤖 AI 数据分析客服"
-    ])
+    tab1, tab2, tab3, tab4 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🤖 AI 数据分析客服"])
     with tab1:
         f1, f2, f3 = st.columns(3)
-        with f1:
-            sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
-        with f2:
-            sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
+        with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
+        with f2: sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
         with f3:
             op_opts = daily_summary['operator_name'].unique() if sel_d_ch == "全部渠道" else daily_summary[daily_summary['channel'] == sel_d_ch]['operator_name'].unique()
             sel_d_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts), key="d_op")
-        
         show_d = daily_summary
         if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
         if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
@@ -303,12 +276,10 @@ else:
 
     with tab2:
         f2_1, f2_2 = st.columns(2)
-        with f2_1:
-            sel_p_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
+        with f2_1: sel_p_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
         with f2_2:
             op_opts2 = detail_summary['operator_name'].unique() if sel_p_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_p_ch]['operator_name'].unique()
             sel_p_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts2), key="p_op")
-
         show_df = detail_summary
         if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
         if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
@@ -319,16 +290,13 @@ else:
 
     with tab4:
         if "messages" not in st.session_state:
-            st.session_state.messages = [{"role": "assistant", "content": "你好！我已读取全部累计数据（支持每日、近3天、近7天及总数据，含下载率、首充率、三单客损及首充至六充）。随时向我提问！"}]
-
+            st.session_state.messages = [{"role": "assistant", "content": f"你好！我已读取全部累计数据（当前平均粉单价：{fan_price}）。随时向我提问！"}]
         chat_container = st.container(height=420)
         for msg in st.session_state.messages:
             chat_container.chat_message(msg["role"]).write(msg["content"])
-
         if prompt := st.chat_input("向 AI 提问分析数据..."):
             st.session_state.messages.append({"role": "user", "content": prompt})
             chat_container.chat_message("user").write(prompt)
-
             if not ai_api_key:
                 reply = "⚠️ 请先在左侧边栏填入你的 DeepSeek 或 OpenAI API Key 才能激活我哦！"
                 st.session_state.messages.append({"role": "assistant", "content": reply})
@@ -340,14 +308,8 @@ else:
                             b_url = ("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://api." + "https://openai.com")
                             m_name = "deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini"
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
-                            ctx = f"周期：{period}\n【渠道大盘总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势明细】：\n{detail_summary.head(50).to_markdown(index=False)}\n【最近每日明细】：\n{daily_summary.head(40).to_markdown(index=False)}"
-                            res = client.chat.completions.create(
-                                model=m_name,
-                                messages=[
-                                    {"role": "system", "content": "你是专业渠道投放数据分析师。指标：下载率=下载/进粉，首充率=首充/下载，三单客损=客损/三充(取整)。请基于每日、近3天、近7天及总数据回答问题。"},
-                                    {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}
-                                ]
-                            )
+                            ctx = f"周期：{period} | 粉单价：{fan_price}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势】：\n{detail_summary.head(50).to_markdown(index=False)}"
+                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。指标：资源费=进粉*粉单价，预计三单成本=资源费/三充，预估资源倍数=客损/资源费。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
                             reply = res.choices[0].message.content
                             st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
