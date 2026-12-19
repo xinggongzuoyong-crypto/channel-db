@@ -5,7 +5,7 @@ from datetime import timedelta
 from openai import OpenAI
 
 # ================= 专属云端数据库配置 =================
-SUPABASE_URL = "https://supabase.co"
+SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
 # ====================================================
 
