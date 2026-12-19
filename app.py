@@ -4,17 +4,24 @@ from supabase import create_client
 from datetime import timedelta
 from openai import OpenAI
 from sync import run_sync
-from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
+from st_aggrid import AgGrid, GridOptionsBuilder
 
 SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
-st.set_page_config(page_title="渠道投放智能分析 & AI客服", layout="wide")
-st.title("📊 渠道投放数据中心 & AI 数据分析客服")
+st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layout="wide")
 
-# 缓存云端数据，切换筛选和周期时 0.1 秒秒开，不再重复加载
-@st.cache_data(ttl=300, show_spinner="正在加载最新云端数据...")
+# 极简美化 CSS：压缩顶部多余留白、统一字体与卡片质感
+st.markdown("""
+<style>
+    .block-container { padding-top: 1.5rem; padding-bottom: 1rem; }
+    header[data-testid="stHeader"] { background: transparent; }
+    div[data-testid="stExpander"] { border: 1px solid #e6e9ef; border-radius: 8px; background-color: #fafbfc; }
+</style>
+""", unsafe_allow_html=True)
+
+@st.cache_data(ttl=300, show_spinner="正在加载最新数据...")
 def load_all_data():
     all_data = []
     start_idx = 0
@@ -26,33 +33,32 @@ def load_all_data():
         start_idx += 1000
     return pd.DataFrame(all_data)
 
-with st.expander("🔗 谷歌在线表格自动同步设置（每15分钟自动更新 · 换月直接在此更换新链接）", expanded=False):
-    curr_cfg = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
-    saved_url = curr_cfg.data[0]["sheet_url"] if curr_cfg.data else ""
-    col_u1, col_u2, col_u3 = st.columns([6.5, 1.7, 1.8])
-    with col_u1:
-        new_url = st.text_input("当月谷歌表格链接：", value=saved_url, label_visibility="collapsed", placeholder="在此粘贴当月谷歌表格链接（需将共享权限设为：知道链接的所有人可查看）")
-    with col_u2:
-        if st.button("💾 保存新链接", use_container_width=True):
-            supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
-            st.success("✅ 链接已保存！云端每15分钟将自动同步此表。")
-    with col_u3:
-        if st.button("🔄 立即手动同步", type="primary", use_container_width=True):
-            if not new_url.strip():
-                st.warning("请先输入谷歌表格链接！")
-            else:
+# 极简顶部栏：标题 + 折叠数据源设置
+col_t1, col_t2 = st.columns([7, 3])
+with col_t1:
+    st.markdown("### 📊 渠道投放数据中心")
+with col_t2:
+    with st.popover("⚙️ 谷歌表格同步设置", use_container_width=True):
+        curr_cfg = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
+        saved_url = curr_cfg.data[0]["sheet_url"] if curr_cfg.data else ""
+        new_url = st.text_input("当月谷歌表格链接（需开启知道链接可查看）：", value=saved_url, placeholder="https://google.com...")
+        c_b1, c_b2 = st.columns(2)
+        with c_b1:
+            if st.button("💾 保存链接", use_container_width=True):
                 supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
-                with st.spinner("正在同步谷歌表格最新数据..."):
-                    try:
+                st.success("已保存！每15分钟自动同步。")
+        with c_b2:
+            if st.button("🔄 立即同步", type="primary", use_container_width=True):
+                if new_url.strip():
+                    supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
+                    with st.spinner("同步中..."):
                         cnt, msg = run_sync(new_url.strip())
                         if cnt > 0:
                             st.cache_data.clear()
-                            st.success(f"✅ {msg}！共同步 {cnt} 条数据")
+                            st.success(f"同步成功（{cnt}条）")
                             st.rerun()
                         else:
                             st.error(msg)
-                    except Exception as e:
-                        st.error(f"读取失败，请确认谷歌表格已开启【知道链接的所有人可查看】：{e}")
 
 def process_and_upload(rows_list):
     records = []
@@ -86,12 +92,12 @@ def process_and_upload(rows_list):
     return records
 
 with st.sidebar:
-    st.header("📥 1. 本地表格补充导入")
-    upload_mode = st.radio("选择录入方式：", ["📁 上传 Excel / CSV", "📋 粘贴文本行"], horizontal=True)
-    if upload_mode == "📁 上传 Excel / CSV":
-        uploaded_file = st.file_uploader("拖入统计表 (.xlsx / .csv)", type=["xlsx", "xls", "csv"])
+    st.markdown("#### 📥 本地表格补充导入")
+    upload_mode = st.radio("录入方式：", ["📁 上传文件", "📋 粘贴文本"], horizontal=True, label_visibility="collapsed")
+    if upload_mode == "📁 上传文件":
+        uploaded_file = st.file_uploader("支持 .xlsx / .csv", type=["xlsx", "xls", "csv"], label_visibility="collapsed")
         if uploaded_file is not None:
-            if st.button("🚀 一键导入并累加数据", type="primary", use_container_width=True):
+            if st.button("🚀 一键导入并累加", type="primary", use_container_width=True):
                 try:
                     raw_df = pd.read_csv(uploaded_file, header=None) if uploaded_file.name.endswith('.csv') else pd.read_excel(uploaded_file, header=None)
                     records = process_and_upload(raw_df.values.tolist())
@@ -99,13 +105,13 @@ with st.sidebar:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
                         st.cache_data.clear()
-                        st.success(f"✅ 成功导入 {len(records)} 条明细数据！")
+                        st.success(f"成功导入 {len(records)} 条！")
                         st.rerun()
                 except Exception as e:
-                    st.error(f"❌ 表格读取失败：{e}")
+                    st.error(f"读取失败：{e}")
     else:
-        raw_text = st.text_area("直接复制明细行粘贴到下方：", height=150)
-        if st.button("🚀 提交并累加数据", type="primary", use_container_width=True):
+        raw_text = st.text_area("直接粘贴明细行：", height=120)
+        if st.button("🚀 提交并累加", type="primary", use_container_width=True):
             if raw_text.strip():
                 try:
                     rows_list = [line.split('\t') for line in raw_text.strip().split('\n')]
@@ -114,18 +120,17 @@ with st.sidebar:
                         for i in range(0, len(records), 500):
                             supabase.table("channel_stats").upsert(records[i:i+500]).execute()
                         st.cache_data.clear()
-                        st.success(f"✅ 成功导入 {len(records)} 条数据！")
+                        st.success(f"成功导入 {len(records)} 条！")
                         st.rerun()
                 except Exception as e:
-                    st.error(f"❌ 解析失败：{e}")
+                    st.error(f"解析失败：{e}")
 
     st.divider()
-    st.header("🤖 2. AI 客服接口设置")
-    ai_provider = st.selectbox("选择大模型平台", ["DeepSeek", "OpenAI (ChatGPT)"])
-    ai_api_key = st.text_input("输入 AI API Key", type="password", placeholder="sk-...")
+    st.markdown("#### 🤖 AI 客服设置")
+    ai_provider = st.selectbox("模型平台", ["DeepSeek", "OpenAI (ChatGPT)"], label_visibility="collapsed")
+    ai_api_key = st.text_input("输入 API Key", type="password", placeholder="输入 AI API Key (sk-...)", label_visibility="collapsed")
 
     st.divider()
-    st.header("🗑️ 3. 数据清理")
     if "confirm_clear_mode" not in st.session_state:
         st.session_state.confirm_clear_mode = False
     if not st.session_state.confirm_clear_mode:
@@ -133,14 +138,13 @@ with st.sidebar:
             st.session_state.confirm_clear_mode = True
             st.rerun()
     else:
-        st.error("⚠️ 确认是否全部清除？此操作清空所有历史记录且【无法恢复】！")
+        st.error("⚠️ 确认清除全部历史记录？此操作【无法恢复】！")
         col_c1, col_c2 = st.columns(2)
         with col_c1:
-            if st.button("✅ 确认清除", type="primary", use_container_width=True):
+            if st.button("✅ 确认", type="primary", use_container_width=True):
                 supabase.table("channel_stats").delete().neq("op_id", "").execute()
                 st.cache_data.clear()
                 st.session_state.confirm_clear_mode = False
-                st.success("已全部清空！")
                 st.rerun()
         with col_c2:
             if st.button("❌ 取消", use_container_width=True):
@@ -148,65 +152,45 @@ with st.sidebar:
                 st.rerun()
 df = load_all_data()
 
-# 纯前端极速表格组件（全中文汉化 + 总和置左防遮挡）
-def render_fast_excel_table(target_df, key_name, auto_height=True):
-    # 将英文列名统一转为中文显示
+# 全中文零白边表格组件：自动紧贴底部状态栏，杜绝大块空白
+def render_fast_excel_table(target_df, key_name, enable_pagination=False):
     display_df = target_df.rename(columns={
         "channel": "渠道",
         "operator_name": "打手",
         "method": "姿势"
     })
     gb = GridOptionsBuilder.from_dataframe(display_df)
-    gb.configure_default_column(resizable=True, sortable=True, filter=True)
-    gb.configure_grid_options(
-        enableRangeSelection=True,
-        localeText={
-            "sum": "总和",
-            "avg": "平均",
-            "count": "计数",
-            "min": "最小",
-            "max": "最大",
-            "totalRows": "总行数",
-            "totalAndFilteredRows": "行数",
-            "more": "更多",
-            "to": "至",
-            "of": "共",
-            "page": "页",
-            "pageSizeSelectorLabel": "每页行数：",
-            "filterOoo": "筛选...",
-            "equals": "等于",
-            "notEqual": "不等于",
-            "contains": "包含",
-            "notContains": "不包含",
-            "startsWith": "开头是",
-            "endsWith": "结尾是",
-            "applyFilter": "确定",
-            "resetFilter": "重置",
-            "clearFilter": "清除"
+    gb.configure_default_column(resizable=True, sortable=True, filter=True, minWidth=80)
+    
+    grid_opts = {
+        "enableRangeSelection": True,
+        "localeText": {
+            "sum": "总和", "avg": "平均", "count": "计数", "min": "最小", "max": "最大",
+            "totalRows": "总行数", "totalAndFilteredRows": "行数", "page": "页",
+            "more": "更多", "to": "至", "of": "共", "next": "下一页", "last": "末页",
+            "first": "首页", "previous": "上一页", "pageSizeSelectorLabel": "每页："
         },
-        statusBar={
+        "statusBar": {
             "statusPanels": [
-                {
-                    "statusPanel": "agAggregationComponent",
-                    "align": "left",
-                    "statusPanelParams": {
-                        "aggFuncs": ["sum", "avg", "count"]
-                    }
-                },
+                {"statusPanel": "agAggregationComponent", "align": "left", "statusPanelParams": {"aggFuncs": ["sum", "avg", "count"]}},
                 {"statusPanel": "agTotalAndFilteredRowCountComponent", "align": "right"}
             ]
         }
-    )
-    if auto_height and len(display_df) <= 150:
-        gb.configure_grid_options(domLayout='autoHeight')
-        grid_height = None
+    }
+    
+    if enable_pagination and len(display_df) > 100:
+        gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=100)
+        exact_height = 100 * 28 + 115
     else:
-        grid_height = 750
+        # 严格按照实际行数计算高度，彻底消除底部多余空白框
+        row_cnt = max(len(display_df), 1)
+        exact_height = row_cnt * 28 + 82
 
+    gb.configure_grid_options(**grid_opts)
     AgGrid(
         display_df,
         gridOptions=gb.build(),
-        height=grid_height,
+        height=exact_height,
         fit_columns_on_grid_load=True,
         update_on=[],
         enable_enterprise_modules=True,
@@ -214,14 +198,18 @@ def render_fast_excel_table(target_df, key_name, auto_height=True):
     )
 
 if df.empty:
-    st.info("👋 云端数据库连接成功！请在上方输入当月谷歌表格链接并点击【立即手动同步】，或在左侧上传本地 Excel 表格。")
+    st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
     df['record_date'] = pd.to_datetime(df['record_date'])
     if 'fans' not in df.columns: df['fans'] = 0
     latest_date = df['record_date'].max()
 
-    st.caption(f"📌 当前数据库已累计 **{len(df)}** 条明细记录 | 最新数据日期：**{latest_date.strftime('%Y-%m-%d')}** （💡 按住鼠标在表格格子上直接拖拽框选，表格左下角秒出【总和】与【平均】）")
-    period = st.radio("⏱️ 选择统计周期（严格按【当天日期】筛选）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
+    col_p1, col_p2 = st.columns([5, 5])
+    with col_p1:
+        period = st.radio("⏱️ 统计周期：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
+    with col_p2:
+        st.markdown(f"<div style='text-align:right; color:#666; padding-top:8px; font-size:14px;'>累计 <b>{len(df)}</b> 条记录 · 最新日期 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 鼠标框选格子左下角自动算总和</div>", unsafe_allow_html=True)
+
     if period == "近3天总数据":
         df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
     elif period == "近7天总数据":
@@ -262,17 +250,39 @@ else:
         "🤖 AI 数据分析客服"
     ])
     with tab1:
-        sel_ch_d = st.selectbox("按渠道筛选每日数据：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
-        show_d = daily_summary if sel_ch_d == "全部渠道" else daily_summary[daily_summary['channel'] == sel_ch_d]
-        render_fast_excel_table(show_d, "ag_daily", auto_height=False)
+        # 独立会话筛选器：每个人按自己的需求筛选，互不影响
+        f1, f2, f3 = st.columns(3)
+        with f1:
+            sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
+        with f2:
+            sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
+        with f3:
+            op_opts = daily_summary['operator_name'].unique() if sel_d_ch == "全部渠道" else daily_summary[daily_summary['channel'] == sel_d_ch]['operator_name'].unique()
+            sel_d_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts), key="d_op")
+        
+        show_d = daily_summary
+        if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
+        if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
+        if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
+        render_fast_excel_table(show_d, "ag_daily", enable_pagination=True)
+
     with tab2:
-        sel_ch = st.selectbox("按渠道筛选周期总数据：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
-        show_df = detail_summary if sel_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_ch]
-        render_fast_excel_table(show_df, "ag_detail", auto_height=True)
+        f2_1, f2_2 = st.columns(2)
+        with f2_1:
+            sel_p_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
+        with f2_2:
+            op_opts2 = detail_summary['operator_name'].unique() if sel_p_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_p_ch]['operator_name'].unique()
+            sel_p_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts2), key="p_op")
+
+        show_df = detail_summary
+        if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
+        if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
+        render_fast_excel_table(show_df, "ag_detail", enable_pagination=False)
+
     with tab3:
-        render_fast_excel_table(channel_summary, "ag_channel", auto_height=True)
+        render_fast_excel_table(channel_summary, "ag_channel", enable_pagination=False)
+
     with tab4:
-        st.subheader("🤖 AI 数据分析客服")
         if "messages" not in st.session_state:
             st.session_state.messages = [{"role": "assistant", "content": "你好！我已读取全部累计数据（支持每日、近3天、近7天及总数据，含下载率、首充率、三单客损及首充至六充）。随时向我提问！"}]
 
@@ -285,7 +295,7 @@ else:
             chat_container.chat_message("user").write(prompt)
 
             if not ai_api_key:
-                reply = "⚠️ 请先在左侧边栏底部填入你的 DeepSeek 或 OpenAI API Key 才能激活我哦！"
+                reply = "⚠️ 请先在左侧边栏填入你的 DeepSeek 或 OpenAI API Key 才能激活我哦！"
                 st.session_state.messages.append({"role": "assistant", "content": reply})
                 chat_container.chat_message("assistant").write(reply)
             else:
