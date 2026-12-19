@@ -16,7 +16,7 @@ def get_bj_now():
 def hash_pwd(pwd):
     return hashlib.sha256(pwd.strip().encode("utf-8")).hexdigest()
 
-st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="鼎力天马渠道数据汇总", page_icon="🐎", layout="wide", initial_sidebar_state="expanded")
 
 st.markdown("""
 <style>
@@ -43,7 +43,7 @@ if not st.session_state.logged_in_user:
     _, auth_col, _ = st.columns([3.3, 3.4, 3.3])
     with auth_col:
         with st.container(border=True):
-            st.markdown("<h3 style='text-align:center; margin-bottom:4px;'>📊 渠道投放数据中心</h3>", unsafe_allow_html=True)
+            st.markdown("<h3 style='text-align:center; margin-bottom:4px;'>🐎 鼎力天马渠道数据汇总</h3>", unsafe_allow_html=True)
             st.markdown("<p style='text-align:center; color:#64748b; font-size:13px; margin-bottom:18px;'>内部核心数据系统 · 请登录或凭专属邀请码注册</p>", unsafe_allow_html=True)
             auth_tab1, auth_tab2 = st.tabs(["🔑 账号登录", "📝 邀请码注册"])
 
@@ -153,7 +153,7 @@ bj_now = get_bj_now()
 bj_today_str = bj_now.strftime('%Y-%m-%d')
 bj_clock_str = bj_now.strftime('%Y-%m-%d %H:%M')
 with st.sidebar:
-    st.markdown("### 📊 渠道投放数据中心")
+    st.markdown("### 🐎 鼎力天马渠道数据汇总")
     u_c1, u_c2 = st.columns([6.5, 3.5])
     with u_c1:
         st.markdown(f"<div style='padding-top:6px; font-size:13px; color:#0f172a;'>👤 当前账号：<b>{st.session_state.logged_in_user}</b></div>", unsafe_allow_html=True)
