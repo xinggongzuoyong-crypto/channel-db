@@ -146,7 +146,7 @@ with st.sidebar:
             if st.button("❌ 取消", use_container_width=True):
                 st.session_state.confirm_clear_mode = False
                 st.rerun()
-                df = load_all_data()
+df = load_all_data()
 
 # 纯前端极速表格组件（全中文汉化 + 总和置左防遮挡）
 def render_fast_excel_table(target_df, key_name, auto_height=True):
