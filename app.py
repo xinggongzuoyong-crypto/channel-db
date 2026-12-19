@@ -415,7 +415,7 @@ else:
                             reply = res.choices[0].message.content
                             st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
-                     except Exception as e:
+                        except Exception as e:
                             st.error(f"调用出错：{e}")
 
  render_floating_ai_widget()
