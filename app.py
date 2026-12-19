@@ -200,7 +200,7 @@ function(params) {
 }
 """)
 
-def render_native_fast_table(target_df, max_rows=100):
+def render_native_fast_table(target_df, max_rows=1000, table_key="main"):
     if not target_df.empty and "进粉" in target_df.columns:
         t_fans = int(target_df["进粉"].sum())
         t_dl = int(target_df["下载"].sum())
@@ -257,8 +257,9 @@ def render_native_fast_table(target_df, max_rows=100):
         display_df, gridOptions=gb.build(), height=exact_height, fit_columns_on_grid_load=True,
         update_on=[], allow_unsafe_jscode=True, enable_enterprise_modules=True,
         custom_css={".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {"display": "none !important"}},
-        key=f"ag_{id(target_df)}_{len(display_df)}"
+        key=f"stable_grid_{view_tab}_{len(display_df.columns)}"
     )
+
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
