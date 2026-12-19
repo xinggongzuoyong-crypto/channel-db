@@ -240,8 +240,11 @@ else:
     col_p1, col_p2 = st.columns([5, 5])
     with col_p1:
         period = st.radio("⏱️ 统计周期：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
-    with col_p2:
-        st.markdown(f"<div style='text-align:right; color:#666; padding-top:8px; font-size:14px;'>累计 <b>{len(df)}</b> 条记录 · 最新日期 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 鼠标框选格子左下角自动算总和</div>", unsafe_allow_html=True)
+  with col_p2:
+      cfg_time = supabase.table("app_config").select("last_updated").eq("id", 1).execute()
+      last_up = cfg_time.data[0].get("last_updated") if (cfg_time.data and cfg_time.data[0].get("last_updated")) else "暂无记录"
+      st.markdown(f"<div style='text-align:right; color:#666; padding-top:8px; font-size:14px;'>累计 <b>{len(df)}</b> 条 · 最新日期 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 上次更新 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
+
 
     if period == "近3天总数据":
         df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
