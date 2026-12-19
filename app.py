@@ -418,4 +418,4 @@ else:
                         except Exception as e:
                             st.error(f"调用出错：{e}")
 
- render_floating_ai_widget()
+        render_floating_ai_widget()
