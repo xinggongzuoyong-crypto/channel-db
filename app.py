@@ -19,12 +19,13 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-@st.cache_data(ttl=300, show_spinner="正在加载最新数据...")
+@st.cache_data(ttl=900, show_spinner="正在加载最新数据...")
 def load_all_data():
     all_data = []
     start_idx = 0
+    cols = "record_date,channel,operator_name,method,fans,downloads,first_pay,big_first_pay,second_pay,third_pay,big_third_pay,fourth_pay,fifth_pay,sixth_pay,customer_loss"
     while True:
-        res = supabase.table("channel_stats").select("*").range(start_idx, start_idx + 999).execute()
+        res = supabase.table("channel_stats").select(cols).range(start_idx, start_idx + 999).execute()
         all_data.extend(res.data)
         if len(res.data) < 1000:
             break
@@ -305,10 +306,15 @@ else:
     detail_summary = calc_summary(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
     daily_summary = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-    tab1, tab2, tab3, tab4 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜"])
-    
-    @st.fragment
-    def render_tab1():
+    view_tab = st.radio(
+        "📑 选择数据看板：",
+        ["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜"],
+        horizontal=True,
+        label_visibility="collapsed"
+    )
+    st.divider()
+
+    if view_tab == "📅 每日渠道-打手-姿势数据":
         f1, f2, f3 = st.columns(3)
         with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
         with f2: sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
@@ -319,10 +325,9 @@ else:
         if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
         if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
         if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
-        render_native_fast_table(show_d, max_rows=300)
+        render_native_fast_table(show_d, max_rows=100)
 
-    @st.fragment
-    def render_tab2():
+    elif view_tab == "🎯 渠道-打手-姿势周期总数据":
         f2_1, f2_2 = st.columns(2)
         with f2_1: sel_p_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
         with f2_2:
@@ -331,10 +336,12 @@ else:
         show_df = detail_summary
         if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
         if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
-        render_native_fast_table(show_df, max_rows=300)
+        render_native_fast_table(show_df, max_rows=100)
 
-    @st.fragment
-    def render_tab4():
+    elif view_tab == "🏆 渠道大盘总数据":
+        render_native_fast_table(channel_summary, max_rows=100)
+
+    elif view_tab == "🏅 资源排行榜":
         rank_period = st.radio("📊 选择排行榜周期（最高以近30天数据为基准）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
         days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
         min_fans_map = {"近30天排行": 2000, "15天排行": 1000, "7天排行": 500, "3天排行": 1}
@@ -353,7 +360,7 @@ else:
 
         st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
         st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
-        render_native_fast_table(build_rank_table(['channel']), max_rows=300)
+        render_native_fast_table(build_rank_table(['channel']), max_rows=100)
 
         st.divider()
         col_r1, col_r2 = st.columns([6, 4])
@@ -363,12 +370,7 @@ else:
         if sel_r_ch != "全部渠道":
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
-        render_native_fast_table(op_rank_df, max_rows=300)
-
-    with tab1: render_tab1()
-    with tab2: render_tab2()
-    with tab3: render_native_fast_table(channel_summary, max_rows=300)
-    with tab4: render_tab4()
+        render_native_fast_table(op_rank_df, max_rows=100)
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
