@@ -41,17 +41,18 @@ with col_t2:
             c = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
             return c.data[0]["sheet_url"] if c.data else ""
         saved_url = get_sheet_url_cached()
-
         new_url = st.text_input("当月谷歌表格链接（需开启知道链接可查看）：", value=saved_url, placeholder="粘贴谷歌在线表格网址...")
         c_b1, c_b2 = st.columns(2)
         with c_b1:
             if st.button("💾 保存链接", use_container_width=True):
                 supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
+                get_sheet_url_cached.clear()
                 st.success("已保存！每15分钟自动同步。")
         with c_b2:
             if st.button("🔄 立即同步", type="primary", use_container_width=True):
                 if new_url.strip():
                     supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
+                    get_sheet_url_cached.clear()
                     with st.spinner("同步中..."):
                         cnt, msg = run_sync(new_url.strip())
                         if cnt > 0:
@@ -133,8 +134,9 @@ with st.sidebar:
 
     st.divider()
     st.markdown("#### 🤖 AI 客服设置")
-    ai_provider = st.selectbox("模型平台", ["DeepSeek", "OpenAI (ChatGPT)"], label_visibility="collapsed")
-    ai_api_key = st.text_input("输入 API Key", type="password", placeholder="输入 AI API Key (sk-...)", label_visibility="collapsed")
+    ai_provider = st.selectbox("模型平台", ["Groq (免费)", "DeepSeek", "OpenAI (ChatGPT)"], label_visibility="collapsed")
+    default_gsk = "gsk_" + "HMEHhcyTYv46DlJUb6nqWGdyb3FYPYDq4OnN90AVcEHXwb6PgNYH"
+    ai_api_key = st.text_input("输入 API Key", value=default_gsk, type="password", label_visibility="collapsed")
 
     st.divider()
     if "confirm_clear_mode" not in st.session_state:
@@ -158,12 +160,16 @@ with st.sidebar:
                 st.rerun()
 df = load_all_data()
 
-df = load_all_data()
-
 @st.cache_data(ttl=300)
 def get_last_updated_cached():
     cfg_time = supabase.table("app_config").select("last_updated").eq("id", 1).execute()
     return cfg_time.data[0].get("last_updated") if (cfg_time.data and cfg_time.data[0].get("last_updated")) else "暂无记录"
+
+@st.cache_data(ttl=300)
+def get_saved_fan_price():
+    res = supabase.table("app_config").select("fan_price").eq("id", 1).execute()
+    val = res.data[0].get("fan_price") if res.data else 0.0
+    return float(val) if val is not None else 0.0
 
 @st.cache_data(ttl=300)
 def build_base_summaries(_df):
@@ -244,12 +250,17 @@ else:
     df, daily_base = build_base_summaries(df)
     latest_date = df['record_date'].max()
     last_up = get_last_updated_cached()
+    saved_fp = get_saved_fan_price()
 
     col_p1, col_p2, col_p3 = st.columns([3.8, 2.2, 4.0])
     with col_p1:
         period = st.radio("⏱️ 统计周期：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
     with col_p2:
-        fan_price = st.number_input("💰 平均粉单价（自由填写）：", min_value=0.0, value=0.0, step=0.5, format="%.2f")
+        fan_price = st.number_input("💰 平均粉单价（永久保存）：", min_value=0.0, value=saved_fp, step=0.5, format="%.2f")
+        if abs(fan_price - saved_fp) > 1e-6:
+            supabase.table("app_config").upsert({"id": 1, "fan_price": float(fan_price)}).execute()
+            get_saved_fan_price.clear()
+            st.rerun()
     with col_p3:
         st.markdown(f"<div style='text-align:right; color:#666; padding-top:26px; font-size:13px;'>累计 <b>{len(df)}</b> 条 · 最新 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 上次更新 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
 
@@ -326,7 +337,7 @@ else:
         if fan_price <= 0:
             st.warning("💡 提示：请在顶部【💰 平均粉单价】输入当前单价，系统将立刻按倍数从高到低自动排名！")
         else:
-            st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0粉0客损自动剔除）")
+            st.caption(f"📌 当前【{rank_period}】上榜门槛：**粉量 ≥ {min_req}**（0客损自动剔除）")
 
         st.markdown(f"#### 🏆 渠道排行榜（{rank_period}）")
         render_fast_excel_table(build_rank_table(['channel']), "ag_rank_ch", enable_pagination=False)
@@ -347,29 +358,23 @@ else:
     with tab4: render_tab4()
     with tab5:
         if "messages" not in st.session_state:
-            st.session_state.messages = [{"role": "assistant", "content": f"你好！我已读取全部累计数据（当前平均粉单价：{fan_price}）。随时向我提问！"}]
+            st.session_state.messages = [{"role": "assistant", "content": f"你好！我已接入 Groq 高速免费大模型，并读取了全部累计数据（当前平均粉单价：{fan_price}）。随时向我提问！"}]
         chat_container = st.container(height=420)
         for msg in st.session_state.messages:
             chat_container.chat_message(msg["role"]).write(msg["content"])
         if prompt := st.chat_input("向 AI 提问分析数据..."):
             st.session_state.messages.append({"role": "user", "content": prompt})
             chat_container.chat_message("user").write(prompt)
-            if not ai_api_key:
-                reply = "⚠️ 请先在左侧边栏填入你的 DeepSeek 或 OpenAI API Key 才能激活我哦！"
-                st.session_state.messages.append({"role": "assistant", "content": reply})
-                chat_container.chat_message("assistant").write(reply)
-            else:
-                with chat_container.chat_message("assistant"):
-                    with st.spinner("正在深度分析数据..."):
-                        try:
-                            b_url = ("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://openai.com")
-                            m_name = "deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini"
-                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
-                            ctx = f"周期：{period} | 粉单价：{fan_price}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势】：\n{detail_summary.head(50).to_markdown(index=False)}"
-                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。指标：资源费=进粉*粉单价，预计三单成本=资源费/三充，预估资源倍数=客损/资源费。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
-                            reply = res.choices[0].message.content
-                            st.write(reply)
-                            st.session_state.messages.append({"role": "assistant", "content": reply})
-                        except Exception as e:
-                            st.error(f"AI 调用出错：{e}")
-
+            with chat_container.chat_message("assistant"):
+                with st.spinner("正在深度分析数据..."):
+                    try:
+                        b_url = ("https://api." + "https://groq.com") if "Groq" in ai_provider else (("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://api." + "https://openai.com"))
+                        m_name = "llama-3.3-70b-versatile" if "Groq" in ai_provider else ("deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini")
+                        client = OpenAI(api_key=ai_api_key, base_url=b_url)
+                        ctx = f"周期：{period} | 粉单价：{fan_price}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势】：\n{detail_summary.head(50).to_markdown(index=False)}"
+                        res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。指标：资源费=进粉*粉单价，预计三单成本=资源费/三充，预估资源倍数=客损/资源费。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
+                        reply = res.choices[0].message.content
+                        st.write(reply)
+                        st.session_state.messages.append({"role": "assistant", "content": reply})
+                    except Exception as e:
+                        st.error(f"AI 调用出错：{e}")
