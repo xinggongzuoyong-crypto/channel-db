@@ -150,61 +150,72 @@ with st.sidebar:
     ai_api_key = st.text_input("输入 AI API Key", type="password", placeholder="sk-...")
 
 # ----------------- 拉取云端数据 -----------------
+# ----------------- 拉取云端数据 -----------------
 response = supabase.table("channel_stats").select("*").execute()
 df = pd.DataFrame(response.data)
 
 if df.empty:
-    st.info("👋 云端数据库连接成功！直接在左侧上传你的 Excel 表格（或粘贴明细数据），系统会自动过滤总计行并生成报表。")
+    st.info("👋 云端数据库连接成功！请在左侧上传你的 Excel 表格（含‘进粉’列），系统会自动计算每日、3天内、7天内及总数据。")
 else:
     df['record_date'] = pd.to_datetime(df['record_date'])
     df['return_date'] = pd.to_datetime(df['return_date'])
+    if 'fans' not in df.columns:
+        df['fans'] = 0
     latest_date = df['record_date'].max()
 
-    period = st.radio("⏱️ 选择统计周期（基于编号投放/回流起始日期）：", ["全部历史总数据", "3天内数据", "7天内数据"], horizontal=True)
-    if period == "3天内数据":
+    period = st.radio("⏱️ 选择统计周期（基于编号投放/回流起始日期）：", ["全部历史总数据", "3天内总数据", "7天内总数据"], horizontal=True)
+    if period == "3天内总数据":
         df_filtered = df[df['return_date'] >= (latest_date - timedelta(days=3))]
-    elif period == "7天内数据":
+    elif period == "7天内总数据":
         df_filtered = df[df['return_date'] >= (latest_date - timedelta(days=7))]
     else:
         df_filtered = df
 
+    def add_ratios(agg):
+        agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
+        agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
+        agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+        return agg
+
     def calc_summary(group_cols):
         agg = df_filtered.groupby(group_cols, as_index=False).agg(
-            链接数=('op_id', 'count'),
-            总点击=('clicks', 'sum'),
-            总访客=('visitors', 'sum'),
-            总下载=('downloads', 'sum'),
-            总注册=('registrations', 'sum'),
-            总首充=('first_pay', 'sum'),
-            总二充=('second_pay', 'sum'),
-            总三充=('third_pay', 'sum'),
-            总客损=('customer_loss', 'sum')
+            进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
+            一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
+            五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
         )
-        agg['下载率(%)'] = (agg['总下载'] / agg['总访客'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['注册率(%)'] = (agg['总注册'] / agg['总下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['首充率(%)'] = (agg['总首充'] / agg['总注册'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        return agg.sort_values(by='总客损', ascending=False)
+        return add_ratios(agg)
 
-    channel_summary = calc_summary(['channel'])
-    detail_summary = calc_summary(['channel', 'operator_name', 'method'])
+    channel_summary = calc_summary(['channel']).sort_values(by='客损', ascending=False)
+    detail_summary = calc_summary(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
+    
+    df_daily = df.copy()
+    df_daily['日期'] = df_daily['return_date'].dt.strftime('%Y-%m-%d')
+    daily_agg = df_daily.groupby(['日期', 'channel', 'operator_name', 'method'], as_index=False).agg(
+        进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
+        一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
+        五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
+    )
+    daily_summary = add_ratios(daily_agg).sort_values(by=['日期', '客损'], ascending=[False, False])
 
-    col_main, col_ai = st.columns([6.5, 3.5])
+    col_main, col_ai = st.columns([6.8, 3.2])
 
     with col_main:
-        tab1, tab2, tab3 = st.tabs(["🏆 渠道总数据", "🎯 渠道-打手-姿势明细", "📋 原始编号底表"])
+        tab1, tab2, tab3 = st.tabs(["📅 每日渠道-打手-姿势数据", "🎯 周期汇总(渠道-打手-姿势)", "🏆 渠道总数据"])
         with tab1:
-            st.dataframe(channel_summary, use_container_width=True, hide_index=True)
+            sel_ch_d = st.selectbox("按渠道筛选每日数据：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
+            show_d = daily_summary if sel_ch_d == "全部渠道" else daily_summary[daily_summary['channel'] == sel_ch_d]
+            st.dataframe(show_d, use_container_width=True, hide_index=True)
         with tab2:
-            sel_ch = st.selectbox("按渠道筛选：", ["全部渠道"] + list(df_filtered['channel'].unique()))
+            sel_ch = st.selectbox("按渠道筛选周期数据：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
             show_df = detail_summary if sel_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_ch]
             st.dataframe(show_df, use_container_width=True, hide_index=True)
         with tab3:
-            st.dataframe(df_filtered.sort_values(by='record_date', ascending=False), use_container_width=True, hide_index=True)
+            st.dataframe(channel_summary, use_container_width=True, hide_index=True)
 
     with col_ai:
         st.subheader("🤖 AI 数据分析客服")
         if "messages" not in st.session_state:
-            st.session_state.messages = [{"role": "assistant", "content": "你好！我已经读取了当前周期的渠道、打手和姿势数据。你可以直接问我：\n- 哪个渠道的客损和首充率最好？\n- 帮我对比一下不同打手的姿势表现\n- 哪些姿势下载率太低需要淘汰？"}]
+            st.session_state.messages = [{"role": "assistant", "content": "你好！我已同步最新的每日及周期数据（含下载率、首充率、三单客损及首充至六充）。随时向我提问！"}]
 
         chat_container = st.container(height=420)
         for msg in st.session_state.messages:
@@ -220,32 +231,21 @@ else:
                 chat_container.chat_message("assistant").write(reply)
             else:
                 with chat_container.chat_message("assistant"):
-                    with st.spinner("正在深度分析渠道与姿势数据..."):
+                    with st.spinner("正在深度分析数据..."):
                         try:
-                            base_url = "https://api.deepseek.com" if ai_provider == "DeepSeek" else "https://api.openai.com/v1"
-                            model_name = "deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini"
-                            client = OpenAI(api_key=ai_api_key, base_url=base_url)
-
-                            context_data = f"""
-                            当前统计周期：{period}（最新数据日期：{latest_date.strftime('%Y-%m-%d')}）
-                            【渠道总数据汇总】：
-                            {channel_summary.to_markdown(index=False)}
-                            
-                            【渠道-打手-姿势明细数据】：
-                            {detail_summary.head(60).to_markdown(index=False)}
-                            """
-                            sys_prompt = "你是一个专业的渠道投放与流量变现数据分析师。请严格基于提供的实时统计表格数据回答用户问题，给出精准的数据对比、异常预警和可落地的优化建议（如加量、停量、调整姿势）。"
-                            
+                            b_url = ("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://api." + "https://openai.com")
+                            m_name = "deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini"
+                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
+                            ctx = f"周期：{period}\n【渠道总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势明细】：\n{detail_summary.head(50).to_markdown(index=False)}\n【最近每日明细】：\n{daily_summary.head(40).to_markdown(index=False)}"
                             res = client.chat.completions.create(
-                                model=model_name,
+                                model=m_name,
                                 messages=[
-                                    {"role": "system", "content": sys_prompt},
-                                    {"role": "user", "content": f"实时数据如下：\n{context_data}\n\n用户问题：{prompt}"}
+                                    {"role": "system", "content": "你是专业渠道投放数据分析师。指标定义：下载率=下载/进粉，首充率=首充/下载，三单客损=客损/三充(取整)。请基于提供的每日、3天、7天及总数据回答问题并给出优化建议。"},
+                                    {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}
                                 ]
                             )
                             reply = res.choices[0].message.content
                             st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
                         except Exception as e:
-                            st.error(f"AI 接口调用出错：{e}")
-
+                            st.error(f"AI 调用出错：{e}")
