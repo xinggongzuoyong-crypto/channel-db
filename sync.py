@@ -113,14 +113,11 @@ def run_sync(custom_url=None):
                 })
 
     if records:
-        for i in range(0, len(records), 500):
-            supabase.table("channel_stats").upsert(records[i:i+500]).execute()
+        for i in range(0, len(records), 1500):
+            supabase.table("channel_stats").upsert(records[i:i+1500]).execute()
         
         cutoff_date = (datetime.now() - timedelta(days=65)).strftime('%Y-%m-%d')
         supabase.table("channel_stats").delete().lt("record_date", cutoff_date).execute()
         
     return len(records), f"同步成功（含大龄记录 {age_count} 条）"
 
-if __name__ == "__main__":
-    cnt, msg = run_sync()
-    print(f"{msg}: {cnt} 条")
