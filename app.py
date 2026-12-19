@@ -368,16 +368,14 @@ else:
     @st.fragment
     def render_floating_ai_widget():
         with st.popover("💬 AI 客服"):
-            memories = get_ai_memories()
             h_col1, h_col2 = st.columns([6.5, 3.5])
             with h_col1:
-                st.markdown(f"**🤖 智能助手**（已学 **{len(memories)}** 条团队经验）")
+                st.markdown("**🤖 智能助手** *(按住此处可拖动 · 右下角可缩放)*")
             with h_col2:
                 if st.button("清空聊天", key="clear_chat_btn", use_container_width=True):
                     st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！我已加载团队共同训练的 {len(memories)} 条业务经验，请随时提问。"}]
                     st.rerun()
 
-            # 查看或管理全员灌输的长期经验
             with st.expander(f"🧠 查看/管理已学习的团队经验 ({len(memories)}条)", expanded=False):
                 new_rule = st.text_input("直接输入新业务经验让 AI 永久记住：", placeholder="例如：三单客损超过4500必须预警停量", key="teach_ai_input")
                 if st.button("➕ 永久灌输此经验", use_container_width=True):
@@ -398,7 +396,7 @@ else:
             if "messages" not in st.session_state:
                 st.session_state.messages = [{"role": "assistant", "content": f"你好！我已加载团队共同灌输的 **{len(memories)}** 条业务经验（当前粉单价：**{fan_price}**）。你可以直接问我数据，或在对话框输入“**记住：xxx**”教我新知识！"}]
 
-            chat_box = st.container(height=310)
+            chat_box = st.container(height=320)
             for msg in st.session_state.messages:
                 chat_box.chat_message(msg["role"]).write(msg["content"])
 
@@ -406,7 +404,6 @@ else:
                 st.session_state.messages.append({"role": "user", "content": prompt})
                 chat_box.chat_message("user").write(prompt)
 
-                # 如果员工在对话中说“记住：xxx”，自动提炼并永久存入云端大脑
                 if prompt.strip().startswith(("记住", "学习", "规则")):
                     clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
                     if clean_rule:
@@ -444,3 +441,60 @@ else:
                             st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
+
+    # 注入前端脚本：让 AI 聊天弹窗支持【全网页随意拖拽移动】+【右下角随意拉大缩小】
+    st.components.v1.html("""
+    <script>
+    (function() {
+        const doc = window.parent.document;
+        setInterval(() => {
+            const popBody = doc.querySelector('div[data-testid="stPopoverBody"]');
+            if (!popBody || popBody.dataset.draggableReady) return;
+            popBody.dataset.draggableReady = "true";
+
+            // 1. 开启右下角自由缩放（resize: both）
+            popBody.style.resize = "both";
+            popBody.style.overflow = "auto";
+            popBody.style.minWidth = "320px";
+            popBody.style.minHeight = "360px";
+            popBody.style.maxWidth = "95vw";
+            popBody.style.maxHeight = "90vh";
+
+            // 2. 顶部区域支持鼠标按住全屏任意拖拽
+            const headerArea = popBody.firstElementChild;
+            if (headerArea) {
+                headerArea.style.cursor = "move";
+                headerArea.title = "按住此处可全屏随意拖动窗口";
+                let isDragging = false, startX, startY, origLeft, origTop;
+
+                headerArea.addEventListener("mousedown", (e) => {
+                    if (e.target.tagName === "BUTTON" || e.target.tagName === "INPUT") return;
+                    isDragging = true;
+                    const rect = popBody.getBoundingClientRect();
+                    popBody.style.transform = "none";
+                    popBody.style.left = rect.left + "px";
+                    popBody.style.top = rect.top + "px";
+                    popBody.style.right = "auto";
+                    popBody.style.bottom = "auto";
+                    startX = e.clientX;
+                    startY = e.clientY;
+                    origLeft = rect.left;
+                    origTop = rect.top;
+                    e.preventDefault();
+                });
+
+                doc.addEventListener("mousemove", (e) => {
+                    if (!isDragging) return;
+                    popBody.style.left = (origLeft + e.clientX - startX) + "px";
+                    popBody.style.top = (origTop + e.clientY - startY) + "px";
+                });
+
+                doc.addEventListener("mouseup", () => {
+                    isDragging = false;
+                });
+            }
+        }, 400);
+    })();
+    </script>
+    """, height=0, width=0)
+
