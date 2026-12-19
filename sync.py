@@ -1,4 +1,5 @@
 import re
+import urllib.parse
 import pandas as pd
 from datetime import datetime, timedelta
 from supabase import create_client
@@ -63,34 +64,53 @@ def run_sync(custom_url=None):
             "big_first_pay": 0, "big_third_pay": 0
         })
 
-    # 自动读取同表格【首充123单客损】分页，统计 >23岁（24岁及以上）大首充 & 大三充
-    try:
-        age_sheet_url = "https://docs." + "google" + ".com/spreadsheets/d/" + f"{sheet_id}/gviz/tq?tqx=out:csv&sheet=首充123单客损"
-        age_df = pd.read_csv(age_sheet_url, header=None)
-        age_rows = age_df.values.tolist()
-        for r_idx, row in enumerate(age_rows):
-            if len(row) < 19:
-                continue
-            try:
-                rec_date = pd.to_datetime(str(row[1]).strip()).strftime('%Y-%m-%d')
-            except:
-                continue
-            age_val = c_int(row, 13)
-            if age_val > 23:
-                p1_big = c_int(row, 15)
-                p3_big = c_int(row, 18)
-                if p1_big > 0 or p3_big > 0:
-                    records.append({
-                        "record_date": rec_date, "return_date": rec_date, "op_id": f"{rec_date}_age23_row_{r_idx}",
-                        "card_key": "", "channel": c_str(row, 9, "未知渠道"),
-                        "operator_name": c_str(row, 10, "未知打手"), "method": c_str(row, 11, "未知姿势"),
-                        "fans": 0, "downloads": 0, "first_pay": 0,
-                        "second_pay": 0, "third_pay": 0, "fourth_pay": 0,
-                        "fifth_pay": 0, "sixth_pay": 0, "customer_loss": 0.0,
-                        "big_first_pay": p1_big, "big_third_pay": p3_big
-                    })
-    except Exception as e:
-        print(f"读取首充123单客损分页跳过: {e}")
+    # 使用 URL 编码 + 导出格式读取【首充123单客损】全量分页（无视筛选器隐藏行）
+    sheet_name_encoded = urllib.parse.quote("首充123单客损")
+    age_csv_url = "https://docs." + "google" + ".com/spreadsheets/d/" + f"{sheet_id}/gviz/tq?tqx=out:csv&sheet={sheet_name_encoded}"
+    age_df = pd.read_csv(age_csv_url, header=None)
+    age_rows = age_df.values.tolist()
+
+    # 自动扫描前 5 行识别列名位置，防止列号偏移
+    col_map = {}
+    for r in age_rows[:5]:
+        r_strs = [str(c).replace('\n', '').replace(' ', '').strip() for c in r]
+        if "年龄" in r_strs and ("首充" in r_strs or "三充" in r_strs):
+            for idx, name in enumerate(r_strs):
+                if name and name not in col_map:
+                    col_map[name] = idx
+            break
+
+    idx_dt = next((i for k, i in col_map.items() if "充值日" in k or "日期" in k), 1)
+    idx_ch = col_map.get("渠道", 9)
+    idx_op = col_map.get("打手", 10)
+    idx_mth = col_map.get("姿势", 11)
+    idx_age = col_map.get("年龄", 13)
+    idx_p1 = col_map.get("首充", 15)
+    idx_p3 = col_map.get("三充", 18)
+
+    age_count = 0
+    for r_idx, row in enumerate(age_rows):
+        if len(row) <= max(idx_age, idx_p1):
+            continue
+        try:
+            rec_date = pd.to_datetime(str(row[idx_dt]).strip()).strftime('%Y-%m-%d')
+        except:
+            continue
+        age_val = c_int(row, idx_age)
+        if age_val > 23:
+            p1_big = c_int(row, idx_p1)
+            p3_big = c_int(row, idx_p3)
+            if p1_big > 0 or p3_big > 0:
+                age_count += 1
+                records.append({
+                    "record_date": rec_date, "return_date": rec_date, "op_id": f"{rec_date}_age23_row_{r_idx}",
+                    "card_key": "", "channel": c_str(row, idx_ch, "未知渠道"),
+                    "operator_name": c_str(row, idx_op, "未知打手"), "method": c_str(row, idx_mth, "未知姿势"),
+                    "fans": 0, "downloads": 0, "first_pay": 0,
+                    "second_pay": 0, "third_pay": 0, "fourth_pay": 0,
+                    "fifth_pay": 0, "sixth_pay": 0, "customer_loss": 0.0,
+                    "big_first_pay": p1_big, "big_third_pay": p3_big
+                })
 
     if records:
         for i in range(0, len(records), 500):
@@ -99,7 +119,7 @@ def run_sync(custom_url=None):
         cutoff_date = (datetime.now() - timedelta(days=65)).strftime('%Y-%m-%d')
         supabase.table("channel_stats").delete().lt("record_date", cutoff_date).execute()
         
-    return len(records), "同步成功"
+    return len(records), f"同步成功（含大龄记录 {age_count} 条）"
 
 if __name__ == "__main__":
     cnt, msg = run_sync()
