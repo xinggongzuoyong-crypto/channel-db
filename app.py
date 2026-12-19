@@ -158,7 +158,6 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         "method": "姿势"
     })
     gb = GridOptionsBuilder.from_dataframe(display_df)
-    # 彻底关闭表头菜单和筛选图标，缩小最小列宽使全部列自适应一屏显示
     gb.configure_default_column(
         resizable=True,
         sortable=True,
@@ -167,10 +166,12 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         minWidth=42,
         flex=1
     )
-    # 文本列稍宽一点，数字列紧凑自适应
-    for col_name in ["渠道", "打手", "姿势", "当天日期"]:
-        if col_name in display_df.columns:
-            gb.configure_column(col_name, minWidth=75, flex=1.4)
+    # 逐列强制关闭 filter 和菜单，只保留点击表头升序/降序
+    for col in display_df.columns:
+        if col in ["渠道", "打手", "姿势", "当天日期"]:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=75, flex=1.4)
+        else:
+            gb.configure_column(col, filter=False, suppressMenu=True)
     
     grid_opts = {
         "enableRangeSelection": True,
@@ -204,126 +205,10 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         fit_columns_on_grid_load=True,
         update_on=[],
         enable_enterprise_modules=True,
+        custom_css={
+            ".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {
+                "display": "none !important"
+            }
+        },
         key=key_name
     )
-
-if df.empty:
-    st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
-else:
-    df['record_date'] = pd.to_datetime(df['record_date'])
-    if 'fans' not in df.columns: df['fans'] = 0
-    latest_date = df['record_date'].max()
-
-    col_p1, col_p2 = st.columns([5, 5])
-    with col_p1:
-        period = st.radio("⏱️ 统计周期：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
-    with col_p2:
-        st.markdown(f"<div style='text-align:right; color:#666; padding-top:8px; font-size:14px;'>累计 <b>{len(df)}</b> 条记录 · 最新日期 <b>{latest_date.strftime('%Y-%m-%d')}</b> · 鼠标框选格子左下角自动算总和</div>", unsafe_allow_html=True)
-
-    if period == "近3天总数据":
-        df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=2))]
-    elif period == "近7天总数据":
-        df_filtered = df[df['record_date'] >= (latest_date - timedelta(days=6))]
-    else:
-        df_filtered = df
-
-    def add_ratios(agg):
-        agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
-        agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-        return agg
-
-    def calc_summary(group_cols):
-        agg = df_filtered.groupby(group_cols, as_index=False).agg(
-            进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
-            一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
-            五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
-        )
-        return add_ratios(agg)
-
-    channel_summary = calc_summary(['channel']).sort_values(by='客损', ascending=False)
-    detail_summary = calc_summary(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
-    
-    df_daily = df.copy()
-    df_daily['当天日期'] = df_daily['record_date'].dt.strftime('%Y-%m-%d')
-    daily_agg = df_daily.groupby(['当天日期', 'channel', 'operator_name', 'method'], as_index=False).agg(
-        进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
-        一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
-        五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
-    )
-    daily_summary = add_ratios(daily_agg).sort_values(by=['当天日期', '客损'], ascending=[False, False])
-
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "📅 每日渠道-打手-姿势数据",
-        "🎯 渠道-打手-姿势周期总数据",
-        "🏆 渠道大盘总数据",
-        "🤖 AI 数据分析客服"
-    ])
-    with tab1:
-        f1, f2, f3 = st.columns(3)
-        with f1:
-            sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
-        with f2:
-            sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
-        with f3:
-            op_opts = daily_summary['operator_name'].unique() if sel_d_ch == "全部渠道" else daily_summary[daily_summary['channel'] == sel_d_ch]['operator_name'].unique()
-            sel_d_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts), key="d_op")
-        
-        show_d = daily_summary
-        if sel_d_date != "全部日期": show_d = show_d[show_d['当天日期'] == sel_d_date]
-        if sel_d_ch != "全部渠道": show_d = show_d[show_d['channel'] == sel_d_ch]
-        if sel_d_op != "全部打手": show_d = show_d[show_d['operator_name'] == sel_d_op]
-        render_fast_excel_table(show_d, "ag_daily", enable_pagination=True)
-
-    with tab2:
-        f2_1, f2_2 = st.columns(2)
-        with f2_1:
-            sel_p_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(detail_summary['channel'].unique()), key="p_ch")
-        with f2_2:
-            op_opts2 = detail_summary['operator_name'].unique() if sel_p_ch == "全部渠道" else detail_summary[detail_summary['channel'] == sel_p_ch]['operator_name'].unique()
-            sel_p_op = st.selectbox("筛选打手（仅自己可见）：", ["全部打手"] + list(op_opts2), key="p_op")
-
-        show_df = detail_summary
-        if sel_p_ch != "全部渠道": show_df = show_df[show_df['channel'] == sel_p_ch]
-        if sel_p_op != "全部打手": show_df = show_df[show_df['operator_name'] == sel_p_op]
-        render_fast_excel_table(show_df, "ag_detail", enable_pagination=False)
-
-    with tab3:
-        render_fast_excel_table(channel_summary, "ag_channel", enable_pagination=False)
-
-    with tab4:
-        if "messages" not in st.session_state:
-            st.session_state.messages = [{"role": "assistant", "content": "你好！我已读取全部累计数据（支持每日、近3天、近7天及总数据，含下载率、首充率、三单客损及首充至六充）。随时向我提问！"}]
-
-        chat_container = st.container(height=420)
-        for msg in st.session_state.messages:
-            chat_container.chat_message(msg["role"]).write(msg["content"])
-
-        if prompt := st.chat_input("向 AI 提问分析数据..."):
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            chat_container.chat_message("user").write(prompt)
-
-            if not ai_api_key:
-                reply = "⚠️ 请先在左侧边栏填入你的 DeepSeek 或 OpenAI API Key 才能激活我哦！"
-                st.session_state.messages.append({"role": "assistant", "content": reply})
-                chat_container.chat_message("assistant").write(reply)
-            else:
-                with chat_container.chat_message("assistant"):
-                    with st.spinner("正在深度分析数据..."):
-                        try:
-                            b_url = ("https://api." + "deepseek.com") if ai_provider == "DeepSeek" else ("https://api." + "https://openai.com")
-                            m_name = "deepseek-chat" if ai_provider == "DeepSeek" else "gpt-4o-mini"
-                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
-                            ctx = f"周期：{period}\n【渠道大盘总数据】：\n{channel_summary.to_markdown(index=False)}\n【渠道-打手-姿势明细】：\n{detail_summary.head(50).to_markdown(index=False)}\n【最近每日明细】：\n{daily_summary.head(40).to_markdown(index=False)}"
-                            res = client.chat.completions.create(
-                                model=m_name,
-                                messages=[
-                                    {"role": "system", "content": "你是专业渠道投放数据分析师。指标：下载率=下载/进粉，首充率=首充/下载，三单客损=客损/三充(取整)。请基于每日、近3天、近7天及总数据回答问题。"},
-                                    {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}
-                                ]
-                            )
-                            reply = res.choices[0].message.content
-                            st.write(reply)
-                            st.session_state.messages.append({"role": "assistant", "content": reply})
-                        except Exception as e:
-                            st.error(f"AI 调用出错：{e}")
