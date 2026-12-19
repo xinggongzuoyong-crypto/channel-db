@@ -561,11 +561,13 @@ else:
         
         # 1. 顶部整行放置周期多选与颜色提示
         sel_windows = st.multiselect(
-            "选择要对比的历史周期（默认全选）：",
+        sel_windows = st.multiselect(
+            "选择要对比的历史周期（默认 3天、7天，可按需添加 15天/30天）：",
             ["3天", "7天", "15天", "30天"],
-            default=["3天", "7天", "15天", "30天"],
+            default=["3天", "7天"],
             key="sim_win_sel"
         )
+
         st.caption("🎨 表头颜色分区提示：🔵**3天** ｜ 🟢**7天** ｜ 🟡**15天** ｜ 🟣**30天**，不限粘贴条数，粘贴后点击下方蓝色按钮即可出表。")
 
         # 2. 全宽加高超大输入框（支持粘贴几百上千条）
@@ -624,6 +626,7 @@ else:
                     out_df[f"{w_label}三单成本"] = (cost_s / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
                     out_df[f"{w_label}总客损"] = m['_loss'].round(1)
                     out_df[f"{w_label}三单客损"] = (m['_loss'] / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                    out_df[f"{w_label}资源倍数"] = (m['_loss'] / cost_s.replace(0, pd.NA)).fillna(0).round(1)
 
                     sf = int(m['_fans'].sum())
                     sdl = int(m['_dl'].sum())
@@ -631,11 +634,14 @@ else:
                     sp3, sbp3 = int(m['_p3'].sum()), int(m['_bp3'].sum())
                     sloss = round(float(m['_loss'].sum()), 1)
                     scost = sf * fan_price
+                    smult = round(sloss / scost, 1) if scost > 0 else 0.0
                     tot_summaries.append(
                         f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 下载率 **{round(sdl/sf*100,2) if sf>0 else 0}%** ｜ "
                         f"大首冲占比 **{round(sbp1/sp1*100,1) if sp1>0 else 0}%** ｜ 大三单占比 **{round(sbp3/sp3*100,1) if sp3>0 else 0}%** ｜ "
-                        f"三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ 总客损 **{sloss}** ｜ 三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}**"
+                        f"三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ 总客损 **{sloss}** ｜ "
+                        f"三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}** ｜ 资源倍数 **{smult}**"
                     )
+
 
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim")
                 for line_info in tot_summaries:
