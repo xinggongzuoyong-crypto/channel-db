@@ -219,38 +219,100 @@ def compute_all_tables(_df, period_str, f_price):
 
 def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows).reset_index(drop=True)
+
+    # 1. 资源倍数 >3 标绿、<2 标红
+    def highlight_ratio(val):
+        if isinstance(val, (int, float)):
+            if val > 3:
+                return 'background-color: #d4edda; color: #155724; font-weight: bold;'
+            elif 0 < val < 2:
+                return 'background-color: #f8d7da; color: #721c24; font-weight: bold;'
+        return ''
+
+    styled_df = display_df.style
+    for col in ["预估资源倍数", "倍数"]:
+        if col in display_df.columns:
+            styled_df = styled_df.map(highlight_ratio, subset=[col])
+
+    fmt_dict = {c: "{:.2f}" for c in ["下载率(%)", "首充率(%)"] if c in display_df.columns}
+    fmt_dict.update({c: "{:.1f}" for c in ["客损", "总客损", "预估资源倍数", "倍数", "大首充占比(%)", "大三充占比(%)"] if c in display_df.columns})
+    if fmt_dict:
+        styled_df = styled_df.format(fmt_dict)
+
     exact_height = min(len(display_df) * 35 + 45, 680)
-    event = st.dataframe(
-        display_df,
+    st.dataframe(
+        styled_df,
         use_container_width=True,
         height=exact_height,
         hide_index=True,
-        on_select="rerun",
-        selection_mode="multi-row",
         key=f"tbl_{tbl_id}_{len(display_df)}"
     )
 
-    sel_rows = event.selection.rows if (event and hasattr(event, "selection") and event.selection) else []
-    calc_df = display_df.iloc[sel_rows] if sel_rows else target_df
-    prefix_label = f"✅ **已勾选 {len(sel_rows)} 行实时求和**" if sel_rows else f"📊 **当前筛选全部 {len(target_df)} 条总计**（勾选左侧方框可对任意多行实时求和）"
-
-    if not calc_df.empty and ("进粉" in calc_df.columns or "粉量" in calc_df.columns):
-        fan_col = "进粉" if "进粉" in calc_df.columns else "粉量"
-        loss_col = "客损" if "客损" in calc_df.columns else "总客损"
-        t_fans = int(calc_df[fan_col].sum())
-        t_dl = int(calc_df["下载"].sum()) if "下载" in calc_df.columns else 0
-        t_p1 = int(calc_df["首充"].sum()) if "首充" in calc_df.columns else 0
-        t_bp1 = int(calc_df["大首充"].sum()) if "大首充" in calc_df.columns else 0
-        t_p3 = int(calc_df["三充"].sum()) if "三充" in calc_df.columns else 0
-        t_bp3 = int(calc_df["大三充"].sum()) if "大三充" in calc_df.columns else 0
-        t_loss = round(float(calc_df[loss_col].sum()), 1)
-        t_cost = int(calc_df["资源费"].sum()) if "资源费" in calc_df.columns else int(round(t_fans * fan_price))
+    # 2. 顶部/底部整体汇总条
+    if not target_df.empty and ("进粉" in target_df.columns or "粉量" in target_df.columns):
+        fan_col = "进粉" if "进粉" in target_df.columns else "粉量"
+        loss_col = "客损" if "客损" in target_df.columns else "总客损"
+        t_fans = int(target_df[fan_col].sum())
+        t_dl = int(target_df["下载"].sum()) if "下载" in target_df.columns else 0
+        t_p1 = int(target_df["首充"].sum()) if "首充" in target_df.columns else 0
+        t_bp1 = int(target_df["大首充"].sum()) if "大首充" in target_df.columns else 0
+        t_p3 = int(target_df["三充"].sum()) if "三充" in target_df.columns else 0
+        t_bp3 = int(target_df["大三充"].sum()) if "大三充" in target_df.columns else 0
+        t_loss = round(float(target_df[loss_col].sum()), 1)
+        t_cost = int(target_df["资源费"].sum()) if "资源费" in target_df.columns else int(round(t_fans * fan_price))
         t_mult = round(t_loss / t_cost, 1) if t_cost > 0 else 0.0
         bp1_pct = round(t_bp1 / t_p1 * 100, 1) if t_p1 > 0 else 0.0
         bp3_pct = round(t_bp3 / t_p3 * 100, 1) if t_p3 > 0 else 0.0
 
-        if "进粉" in calc_df.columns:
+        if "进粉" in target_df.columns:
             st.info(
+                f"📊 **当前筛选全部 {len(target_df)} 条总计**（鼠标在表格内拉选格子后按 `Ctrl+C` 即可实时显示选中总和） ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
+                f"首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ 三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
+            )
+        else:
+            st.info(f"📊 **当前筛选全部 {len(target_df)} 条总计** ｜ 粉量：**{t_fans}** ｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**")
+
+    # 3. 注入纯前端框选/复制实时求和栏（零延迟、绝不白屏）
+    st.components.v1.html("""
+    <script>
+    (function() {
+        const doc = window.parent.document;
+        if (doc.getElementById('excel-sel-sum-bar')) return;
+        const bar = doc.createElement('div');
+        bar.id = 'excel-sel-sum-bar';
+        Object.assign(bar.style, {
+            position: 'fixed', bottom: '12px', left: '24px', zIndex: '99998',
+            background: '#1e293b', color: '#f8fafc', padding: '6px 16px',
+            borderRadius: '8px', fontSize: '13px', boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
+            display: 'none', fontFamily: 'sans-serif'
+        });
+        doc.body.appendChild(bar);
+
+        const calcAndShow = (txt) => {
+            if (!txt) return;
+            const nums = txt.trim().split(/[\t\n\r]+/)
+                .map(s => parseFloat(s.replace(/,/g, '').trim()))
+                .filter(n => !isNaN(n));
+            if (nums.length > 0) {
+                const sum = nums.reduce((a, b) => a + b, 0);
+                const avg = sum / nums.length;
+                bar.innerHTML = `🧮 <b>框选实时汇总</b>（已复制） ｜ 计数：<b>${nums.length}</b> ｜ 总和：<b style="color:#4ade80; font-size:15px;">${Number(sum.toFixed(2))}</b> ｜ 平均：<b>${Number(avg.toFixed(2))}</b>`;
+                bar.style.display = 'block';
+            }
+        };
+
+        doc.addEventListener('copy', () => {
+            setTimeout(async () => {
+                try {
+                    const clip = await window.parent.navigator.clipboard.readText();
+                    calcAndShow(clip);
+                } catch(e) {}
+            }, 50);
+        });
+    })();
+    </script>
+    """, height=0, width=0)
+
                 f"{prefix_label} ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ "
                 f"三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
             )
