@@ -360,29 +360,65 @@ else:
     <div class="ai-float-marker"></div>
     """, unsafe_allow_html=True)
 
+    @st.cache_data(ttl=60)
+    def get_ai_memories():
+        res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
+        return res.data if res.data else []
+
     @st.fragment
     def render_floating_ai_widget():
         with st.popover("💬 AI 客服"):
-            h_col1, h_col2 = st.columns([7, 3])
+            memories = get_ai_memories()
+            h_col1, h_col2 = st.columns([6.5, 3.5])
             with h_col1:
-                st.markdown("**🤖 智能数据分析助手**（仅自己可见）")
+                st.markdown(f"**🤖 智能助手**（已学 **{len(memories)}** 条团队经验）")
             with h_col2:
-                if st.button("清空对话", key="clear_chat_btn", use_container_width=True):
-                    st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！当前平均粉单价：{fan_price}，请随时提问。"}]
+                if st.button("清空聊天", key="clear_chat_btn", use_container_width=True):
+                    st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！我已加载团队共同训练的 {len(memories)} 条业务经验，请随时提问。"}]
                     st.rerun()
 
-            if "messages" not in st.session_state:
-                st.session_state.messages = [{"role": "assistant", "content": f"你好！我是你的专属数据分析师（对话仅自己可见，与他人完全隔离）。当前平均粉单价：**{fan_price}**，你可以直接问我近3天、近7天或总数据的渠道、打手和倍数表现！"}]
+            # 查看或管理全员灌输的长期经验
+            with st.expander(f"🧠 查看/管理已学习的团队经验 ({len(memories)}条)", expanded=False):
+                new_rule = st.text_input("直接输入新业务经验让 AI 永久记住：", placeholder="例如：三单客损超过4500必须预警停量", key="teach_ai_input")
+                if st.button("➕ 永久灌输此经验", use_container_width=True):
+                    if new_rule.strip():
+                        supabase.table("ai_memory").insert({"rule_text": new_rule.strip()}).execute()
+                        get_ai_memories.clear()
+                        st.success("已永久记住！所有员工均可共享此经验。")
+                        st.rerun()
+                if memories:
+                    for m in memories:
+                        mc1, mc2 = st.columns([8.5, 1.5])
+                        mc1.caption(f"• {m['rule_text']}")
+                        if mc2.button("×", key=f"del_mem_{m['id']}"):
+                            supabase.table("ai_memory").delete().eq("id", m["id"]).execute()
+                            get_ai_memories.clear()
+                            st.rerun()
 
-            chat_box = st.container(height=340)
+            if "messages" not in st.session_state:
+                st.session_state.messages = [{"role": "assistant", "content": f"你好！我已加载团队共同灌输的 **{len(memories)}** 条业务经验（当前粉单价：**{fan_price}**）。你可以直接问我数据，或在对话框输入“**记住：xxx**”教我新知识！"}]
+
+            chat_box = st.container(height=310)
             for msg in st.session_state.messages:
                 chat_box.chat_message(msg["role"]).write(msg["content"])
 
-            if prompt := st.chat_input("输入问题，例如：近3天整体倍数是多少？", key="float_ai_input"):
+            if prompt := st.chat_input("提问分析，或输入【记住：...】教我新经验", key="float_ai_input"):
                 st.session_state.messages.append({"role": "user", "content": prompt})
                 chat_box.chat_message("user").write(prompt)
+
+                # 如果员工在对话中说“记住：xxx”，自动提炼并永久存入云端大脑
+                if prompt.strip().startswith(("记住", "学习", "规则")):
+                    clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
+                    if clean_rule:
+                        supabase.table("ai_memory").insert({"rule_text": clean_rule}).execute()
+                        get_ai_memories.clear()
+                        reply = f"✅ **已永久学习并同步给全团队！**\n我已将这条业务经验存入云端大脑：**“{clean_rule}”**。以后所有员工向我提问时，我都会严格结合这条经验来分析！"
+                        chat_box.chat_message("assistant").write(reply)
+                        st.session_state.messages.append({"role": "assistant", "content": reply})
+                        st.rerun()
+
                 with chat_box.chat_message("assistant"):
-                    with st.spinner("分析中..."):
+                    with st.spinner("结合团队经验深度分析中..."):
                         try:
                             b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
                             m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
@@ -395,11 +431,12 @@ else:
                             s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
                             s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
                             s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
+
+                            mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
+                            sys_instruction = f"你是专业渠道投放数据分析师。基础公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验与判断标准（请严格遵守并优先运用）】：\n{mem_text}"
+                            
                             ctx = f"粉单价：{fan_price}\n【大盘总计】：今天/最新({s_today}) | 近3天({s_3d}) | 近7天({s_7d}) | 全部({s_all})\n【今日({latest_date.strftime('%Y-%m-%d')})各渠道明细】：\n{daily_summary[daily_summary['当天日期']==latest_date.strftime('%Y-%m-%d')][['channel','operator_name','method','进粉','三充','客损','资源费','三单客损','预估资源倍数']].head(30).to_csv(index=False)}\n【当前选中周期({period})全部渠道明细】：\n{channel_summary.to_csv(index=False)}"
-
-
-                            ctx = f"粉单价：{fan_price}\n【大盘总计】：全部({s_all}) | 近7天({s_7d}) | 近3天({s_3d})\n【当前周期({period})全部渠道明细】：\n{channel_summary.to_csv(index=False)}\n【当前周期打手姿势前50】：\n{detail_summary.head(50).to_csv(index=False)}"
-                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(保留1位小数)，三单客损=客损/三充(取整)。请基于提供的全部数据精准计算并给出简明落地建议。"}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
+                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
                             reply = res.choices[0].message.content
                             st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
@@ -407,4 +444,3 @@ else:
                             st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
-
