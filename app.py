@@ -654,7 +654,7 @@ else:
             daily_agg = group_and_calc(sub_raw, ['当天日期', 'channel', 'operator_name', 'method'], fan_price).sort_values(by=['当天日期', '客损'], ascending=[False, False])
             render_native_fast_table(daily_agg, max_rows=3000, tbl_id="tab1_daily_list")
 
-    elif view_tab == "🏆 渠道大盘总数据":
+    elif view_tab == "🏆 粉商汇总":
         ch_range = st.radio(
             "⏱️ 渠道大盘统计周期：",
             ["全部历史", "当月", "近3天", "近7天", "近15天", "近30天"],
