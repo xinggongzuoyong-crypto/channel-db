@@ -12,12 +12,10 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layout="wide")
 
-# 极简美化 CSS：压缩顶部多余留白、统一字体与卡片质感
 st.markdown("""
 <style>
     .block-container { padding-top: 1.5rem; padding-bottom: 1rem; }
     header[data-testid="stHeader"] { background: transparent; }
-    div[data-testid="stExpander"] { border: 1px solid #e6e9ef; border-radius: 8px; background-color: #fafbfc; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -33,7 +31,6 @@ def load_all_data():
         start_idx += 1000
     return pd.DataFrame(all_data)
 
-# 极简顶部栏：标题 + 折叠数据源设置
 col_t1, col_t2 = st.columns([7, 3])
 with col_t1:
     st.markdown("### 📊 渠道投放数据中心")
@@ -152,7 +149,6 @@ with st.sidebar:
                 st.rerun()
 df = load_all_data()
 
-# 全中文零白边表格组件：自动紧贴底部状态栏，杜绝大块空白
 def render_fast_excel_table(target_df, key_name, enable_pagination=False):
     display_df = target_df.rename(columns={
         "channel": "渠道",
@@ -160,7 +156,7 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
         "method": "姿势"
     })
     gb = GridOptionsBuilder.from_dataframe(display_df)
-    gb.configure_default_column(resizable=True, sortable=True, filter=True, minWidth=80)
+    gb.configure_default_column(resizable=True, sortable=True, filter=False, minWidth=80)
     
     grid_opts = {
         "enableRangeSelection": True,
@@ -180,11 +176,10 @@ def render_fast_excel_table(target_df, key_name, enable_pagination=False):
     
     if enable_pagination and len(display_df) > 100:
         gb.configure_pagination(paginationAutoPageSize=False, paginationPageSize=100)
-        exact_height = 100 * 28 + 115
+        exact_height = 100 * 28 + 135
     else:
-        # 严格按照实际行数计算高度，彻底消除底部多余空白框
         row_cnt = max(len(display_df), 1)
-        exact_height = row_cnt * 28 + 82
+        exact_height = row_cnt * 28 + 125
 
     gb.configure_grid_options(**grid_opts)
     AgGrid(
@@ -250,7 +245,6 @@ else:
         "🤖 AI 数据分析客服"
     ])
     with tab1:
-        # 独立会话筛选器：每个人按自己的需求筛选，互不影响
         f1, f2, f3 = st.columns(3)
         with f1:
             sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
