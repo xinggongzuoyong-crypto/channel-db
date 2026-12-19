@@ -36,8 +36,12 @@ with col_t1:
     st.markdown("### 📊 渠道投放数据中心")
 with col_t2:
     with st.popover("⚙️ 谷歌表格同步设置", use_container_width=True):
-        curr_cfg = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
-        saved_url = curr_cfg.data[0]["sheet_url"] if curr_cfg.data else ""
+        @st.cache_data(ttl=300)
+        def get_sheet_url_cached():
+            c = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
+            return c.data[0]["sheet_url"] if c.data else ""
+        saved_url = get_sheet_url_cached()
+
         new_url = st.text_input("当月谷歌表格链接（需开启知道链接可查看）：", value=saved_url, placeholder="粘贴谷歌在线表格网址...")
         c_b1, c_b2 = st.columns(2)
         with c_b1:
