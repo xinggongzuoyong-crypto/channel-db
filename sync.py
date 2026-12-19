@@ -20,13 +20,29 @@ def run_sync(custom_url=None):
         return 0, "链接格式不对，请确保复制完整的谷歌表格网址"
     sheet_id = id_match.group(1)
 
-    # 提取网址中的 gid，只精准导出当前选中的这一个分页（速度极快，仅需1-2秒）
     gid_match = re.search(r'gid=(\d+)', custom_url)
     gid = gid_match.group(1) if gid_match else "0"
     csv_url = "https://docs." + "google" + ".com/spreadsheets/d/" + f"{sheet_id}/export?format=csv&gid={gid}"
     
     raw_df = pd.read_csv(csv_url, header=None)
     rows_list = raw_df.values.tolist()
+
+    def c_int(row, i):
+        if i >= len(row): return 0
+        v = str(row[i]).strip().replace(',', '')
+        try: return int(float(v)) if v and v not in ["nan", "None"] else 0
+        except: return 0
+
+    def c_flt(row, i):
+        if i >= len(row): return 0.0
+        v = str(row[i]).strip().replace(',', '')
+        try: return float(v) if v and v not in ["nan", "None"] else 0.0
+        except: return 0.0
+
+    def c_str(row, i, d=""):
+        if i >= len(row): return d
+        val = str(row[i]).strip()
+        return d if val in ["nan", "None", ""] else val
 
     records = []
     for row_idx, row in enumerate(rows_list):
@@ -37,32 +53,44 @@ def run_sync(custom_url=None):
         except:
             continue
 
-        def c_int(i):
-            if i >= len(row): return 0
-            v = str(row[i]).strip().replace(',', '')
-            try: return int(float(v)) if v and v not in ["nan", "None"] else 0
-            except: return 0
-
-        def c_flt(i):
-            if i >= len(row): return 0.0
-            v = str(row[i]).strip().replace(',', '')
-            try: return float(v) if v and v not in ["nan", "None"] else 0.0
-            except: return 0.0
-
-        def c_str(i, d=""):
-            if i >= len(row): return d
-            val = str(row[i]).strip()
-            return d if val in ["nan", "None", ""] else val
-
-        row_uid = f"{rec_date}_gid{gid}_row_{row_idx}"
         records.append({
-            "record_date": rec_date, "return_date": rec_date, "op_id": row_uid,
-            "card_key": c_str(8), "channel": c_str(9, "未知渠道"),
-            "operator_name": c_str(10, "未知打手"), "method": c_str(11, "未知姿势"),
-            "fans": c_int(12), "downloads": c_int(13), "first_pay": c_int(14),
-            "second_pay": c_int(15), "third_pay": c_int(17), "fourth_pay": c_int(18),
-            "fifth_pay": c_int(19), "sixth_pay": c_int(20), "customer_loss": c_flt(21)
+            "record_date": rec_date, "return_date": rec_date, "op_id": f"{rec_date}_gid{gid}_row_{row_idx}",
+            "card_key": c_str(row, 8), "channel": c_str(row, 9, "未知渠道"),
+            "operator_name": c_str(row, 10, "未知打手"), "method": c_str(row, 11, "未知姿势"),
+            "fans": c_int(row, 12), "downloads": c_int(row, 13), "first_pay": c_int(row, 14),
+            "second_pay": c_int(row, 15), "third_pay": c_int(row, 17), "fourth_pay": c_int(row, 18),
+            "fifth_pay": c_int(row, 19), "sixth_pay": c_int(row, 20), "customer_loss": c_flt(row, 21),
+            "big_first_pay": 0, "big_third_pay": 0
         })
+
+    # 自动读取同表格【首充123单客损】分页，统计 >23岁（24岁及以上）大首充 & 大三充
+    try:
+        age_sheet_url = "https://docs." + "google" + ".com/spreadsheets/d/" + f"{sheet_id}/gviz/tq?tqx=out:csv&sheet=首充123单客损"
+        age_df = pd.read_csv(age_sheet_url, header=None)
+        age_rows = age_df.values.tolist()
+        for r_idx, row in enumerate(age_rows):
+            if len(row) < 19:
+                continue
+            try:
+                rec_date = pd.to_datetime(str(row[1]).strip()).strftime('%Y-%m-%d')
+            except:
+                continue
+            age_val = c_int(row, 13)
+            if age_val > 23:
+                p1_big = c_int(row, 15)
+                p3_big = c_int(row, 18)
+                if p1_big > 0 or p3_big > 0:
+                    records.append({
+                        "record_date": rec_date, "return_date": rec_date, "op_id": f"{rec_date}_age23_row_{r_idx}",
+                        "card_key": "", "channel": c_str(row, 9, "未知渠道"),
+                        "operator_name": c_str(row, 10, "未知打手"), "method": c_str(row, 11, "未知姿势"),
+                        "fans": 0, "downloads": 0, "first_pay": 0,
+                        "second_pay": 0, "third_pay": 0, "fourth_pay": 0,
+                        "fifth_pay": 0, "sixth_pay": 0, "customer_loss": 0.0,
+                        "big_first_pay": p1_big, "big_third_pay": p3_big
+                    })
+    except Exception as e:
+        print(f"读取首充123单客损分页跳过: {e}")
 
     if records:
         for i in range(0, len(records), 500):
@@ -71,12 +99,7 @@ def run_sync(custom_url=None):
         cutoff_date = (datetime.now() - timedelta(days=65)).strftime('%Y-%m-%d')
         supabase.table("channel_stats").delete().lt("record_date", cutoff_date).execute()
         
-        # 记录精确到秒的上次更新时间（按北京时间 UTC+8，如需改其他时区把 hours=8 改掉即可）
-        now_str = (datetime.utcnow() + timedelta(hours=8)).strftime('%Y-%m-%d %H:%M:%S')
-        supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
-        
     return len(records), "同步成功"
-
 
 if __name__ == "__main__":
     cnt, msg = run_sync()
