@@ -180,7 +180,6 @@ def compute_all_tables(_df, period_str, f_price, bj_today_str):
     _df = _df.copy()
     _df['record_date'] = pd.to_datetime(_df['record_date'])
     bj_today_dt = pd.to_datetime(bj_today_str)
-    # 严格屏蔽大于当前北京时间的未来空日期行（如提前建的明天模板行）
     _df = _df[_df['record_date'] <= bj_today_dt].copy()
 
     for col in ['fans', 'big_first_pay', 'big_third_pay']:
@@ -208,7 +207,6 @@ def compute_all_tables(_df, period_str, f_price, bj_today_str):
     )
     daily_sum = add_ratios(daily_base).sort_values(by=['当天日期', '客损'], ascending=[False, False])
 
-    # 严格按当前北京时间往前推算近3天、近7天
     df_f = _df[_df['record_date'] >= (bj_today_dt - timedelta(days=2))] if period_str == "近3天总数据" else (_df[_df['record_date'] >= (bj_today_dt - timedelta(days=6))] if period_str == "近7天总数据" else _df)
 
     def calc_sum(g_cols):
@@ -224,10 +222,16 @@ def compute_all_tables(_df, period_str, f_price, bj_today_str):
     det_sum = calc_sum(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
     return _df, bj_today_dt, daily_sum, det_sum, ch_sum
 def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
-    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows).reset_index(drop=True)
+    rename_map = {
+        "channel": "渠道", "operator_name": "打手", "method": "姿势",
+        "下载率(%)": "下载率", "首充率(%)": "首充率",
+        "大首充占比(%)": "大首充占比", "大三充占比(%)": "大三充占比"
+    }
+    display_df = target_df.rename(columns=rename_map).head(max_rows).reset_index(drop=True)
 
     cols = list(display_df.columns)
-    ths = "".join([f"<th onclick='sortTbl({i})' title='点击排序'>{c} ⇅</th>" for i, c in enumerate(cols)])
+    ths = "".join([f"<th onclick='sortTbl({i})' title='点击排序'>{c}</th>" for i, c in enumerate(cols)])
+    pct_cols = {"下载率", "首充率", "大首充占比", "大三充占比"}
     
     rows_html = []
     for r_idx, row in display_df.iterrows():
@@ -242,15 +246,20 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
                     style = "background-color:#f8d7da; color:#721c24; font-weight:bold;"
             
             if isinstance(val, float):
-                disp_v = f"{val:.2f}" if c in ["下载率(%)", "首充率(%)"] else f"{val:.1f}"
+                if c in ["下载率", "首充率"]:
+                    disp_v = f"{val:.2f}%"
+                elif c in ["大首充占比", "大三充占比"]:
+                    disp_v = f"{val:.1f}%"
+                else:
+                    disp_v = f"{val:.1f}"
             else:
-                disp_v = str(val)
+                disp_v = f"{val}%" if c in pct_cols else str(val)
             
             is_num = "1" if isinstance(val, (int, float)) else "0"
             tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
         rows_html.append(f"<tr>{''.join(tds)}</tr>")
 
-    exact_height = min(len(display_df) * 31 + 82, 680)
+    exact_height = min(len(display_df) * 29 + 76, 680)
     html_code = f"""
     <!DOCTYPE html>
     <html>
@@ -258,17 +267,16 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     <style>
         body {{ margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; user-select: none; }}
         .wrap {{ border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; background: #fff; }}
-        .tbl-scroll {{ max-height: {exact_height - 38}px; overflow: auto; }}
-        table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; }}
-        th {{ position: sticky; top: 0; background: #f8fafc; color: #334155; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid #cbd5e1; border-right: 1px solid #f1f5f9; cursor: pointer; white-space: nowrap; z-index: 2; }}
+        .tbl-scroll {{ max-height: {exact_height - 34}px; overflow: auto; }}
+        table {{ width: auto; min-width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: center; }}
+        th {{ position: sticky; top: 0; background: #f8fafc; color: #334155; font-weight: 600; padding: 6px 6px; border-bottom: 1px solid #cbd5e1; border-right: 1px solid #eef2f6; cursor: pointer; white-space: nowrap; z-index: 2; text-align: center; }}
         th:hover {{ background: #e2e8f0; }}
-        td {{ padding: 6px 10px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f8fafc; color: #1e293b; white-space: nowrap; cursor: cell; }}
-        th:nth-child(-n+4), td:nth-child(-n+4) {{ text-align: left; }}
+        td {{ padding: 5px 6px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f8fafc; color: #1e293b; white-space: nowrap; cursor: cell; text-align: center; }}
         tr:hover td {{ background-color: #f8fafc; }}
         td.sel {{ background-color: #dbeafe !important; outline: 1px solid #3b82f6; color: #1e3a8a !important; font-weight: 600; }}
-        .status-bar {{ height: 34px; background: #f1f5f9; border-top: 1px solid #cbd5e1; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #334155; }}
-        .status-bar b {{ color: #0f172a; font-size: 14px; }}
-        .sum-highlight {{ color: #15803d !important; font-size: 15px !important; }}
+        .status-bar {{ height: 32px; background: #f1f5f9; border-top: 1px solid #cbd5e1; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: #334155; }}
+        .status-bar b {{ color: #0f172a; font-size: 13.5px; }}
+        .sum-highlight {{ color: #15803d !important; font-size: 14.5px !important; }}
     </style>
     </head>
     <body>
@@ -280,7 +288,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             </table>
         </div>
         <div class="status-bar" id="sbar">
-            <span>💡 提示：按住鼠标左键在数字格子上直接拖选，此处自动计算<b>总和、平均、计数</b></span>
+            <span>💡 按住鼠标左键在数字格子上直接拖选，此处自动计算<b>总和、平均、计数</b>（点击表头可排序）</span>
             <span>共 {len(display_df)} 行</span>
         </div>
     </div>
@@ -295,7 +303,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             let nums = [];
             sels.forEach(td => {{
                 if (td.dataset.num === "1") {{
-                    const v = parseFloat(td.innerText.replace(/,/g, ''));
+                    const v = parseFloat(td.innerText.replace(/[,%]/g, ''));
                     if (!isNaN(v)) nums.push(v);
                 }}
             }});
@@ -340,8 +348,8 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             const asc = !sortDir[colIdx];
             sortDir[colIdx] = asc;
             rows.sort((a, b) => {{
-                const va = a.cells[colIdx].innerText.trim();
-                const vb = b.cells[colIdx].innerText.trim();
+                const va = a.cells[colIdx].innerText.replace(/%/g, '').trim();
+                const vb = b.cells[colIdx].innerText.replace(/%/g, '').trim();
                 const na = parseFloat(va), nb = parseFloat(vb);
                 if (!isNaN(na) && !isNaN(nb)) return asc ? na - nb : nb - na;
                 return asc ? va.localeCompare(vb, 'zh') : vb.localeCompare(va, 'zh');
