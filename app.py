@@ -230,8 +230,19 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     display_df = target_df.rename(columns=rename_map).head(max_rows).reset_index(drop=True)
 
     cols = list(display_df.columns)
-    ths = "".join([f"<th onclick='sortTbl({i})' title='点击排序'>{c}</th>" for i, c in enumerate(cols)])
-    pct_cols = {"下载率", "首充率", "大首充占比", "大三充占比"}
+    th_list = []
+    for i, c in enumerate(cols):
+        th_style = ""
+        if c.startswith("3天"):
+            th_style = "background-color:#e0f2fe; color:#0369a1;" + ("border-left:2px solid #7dd3fc;" if c == "3天粉量" else "")
+        elif c.startswith("7天"):
+            th_style = "background-color:#dcfce7; color:#15803d;" + ("border-left:2px solid #86efac;" if c == "7天粉量" else "")
+        elif c.startswith("15天"):
+            th_style = "background-color:#fef3c7; color:#b45309;" + ("border-left:2px solid #fcd34d;" if c == "15天粉量" else "")
+        elif c.startswith("30天"):
+            th_style = "background-color:#f3e8ff; color:#7e22ce;" + ("border-left:2px solid #d8b4fe;" if c == "30天粉量" else "")
+        th_list.append(f"<th onclick='sortTbl({i})' style='{th_style}' title='点击排序'>{c}</th>")
+    ths = "".join(th_list)
     
     rows_html = []
     for r_idx, row in display_df.iterrows():
@@ -239,21 +250,24 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         for c in cols:
             val = row[c]
             style = ""
+            if c.endswith("粉量") and c != "粉量":
+                style += "border-left:2px solid #cbd5e1;"
             if any(k in c for k in ["预估资源倍数", "倍数"]) and isinstance(val, (int, float)):
                 if val > 3:
-                    style = "background-color:#d4edda; color:#155724; font-weight:bold;"
+                    style += "background-color:#d4edda; color:#155724; font-weight:bold;"
                 elif 0 < val < 2:
-                    style = "background-color:#f8d7da; color:#721c24; font-weight:bold;"
+                    style += "background-color:#f8d7da; color:#721c24; font-weight:bold;"
             
+            is_pct = any(k in c for k in ["下载率", "首充率", "大首充占比", "大三充占比", "大三单占比"])
             if isinstance(val, float):
                 if any(k in c for k in ["下载率", "首充率"]):
                     disp_v = f"{val:.2f}%"
-                elif any(k in c for k in ["大首充占比", "大三充占比", "大三单占比"]):
+                elif is_pct:
                     disp_v = f"{val:.1f}%"
                 else:
                     disp_v = f"{val:.1f}"
             else:
-                disp_v = f"{val}%" if (c in pct_cols or any(k in c for k in ["下载率", "首充率", "大首充占比", "大三充占比", "大三单占比"])) else str(val)
+                disp_v = f"{val}%" if is_pct else str(val)
             
             is_num = "1" if isinstance(val, (int, float)) else "0"
             tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
@@ -270,7 +284,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         .tbl-scroll {{ max-height: {exact_height - 34}px; overflow: auto; }}
         table {{ width: auto; min-width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: center; }}
         th {{ position: sticky; top: 0; background: #f8fafc; color: #334155; font-weight: 600; padding: 6px 6px; border-bottom: 1px solid #cbd5e1; border-right: 1px solid #eef2f6; cursor: pointer; white-space: nowrap; z-index: 2; text-align: center; }}
-        th:hover {{ background: #e2e8f0; }}
+        th:hover {{ filter: brightness(0.95); }}
         td {{ padding: 5px 6px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f8fafc; color: #1e293b; white-space: nowrap; cursor: cell; text-align: center; }}
         tr:hover td {{ background-color: #f8fafc; }}
         td.sel {{ background-color: #dbeafe !important; outline: 1px solid #3b82f6; color: #1e3a8a !important; font-weight: 600; }}
@@ -489,7 +503,7 @@ else:
                 default=["3天", "7天", "15天", "30天"],
                 key="sim_win_sel"
             )
-            st.caption("💡 提示：直接框选排粉表里的【渠道、打手、姿势】三列复制粘贴进来即可，会自动按出现顺序生成大表。")
+            st.caption("🎨 颜色分区提示：🔵**3天** ｜ 🟢**7天** ｜ 🟡**15天** ｜ 🟣**30天**，表头分色 + 加粗竖线一目了然。")
 
         if sim_raw.strip() and sel_windows:
             import re
@@ -510,30 +524,27 @@ else:
                     sub_d = df[df['record_date'] >= (bj_today_dt - timedelta(days=win_days[w_label]))]
                     agg = sub_d.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(
                         _fans=('fans', 'sum'), _dl=('downloads', 'sum'), _p1=('first_pay', 'sum'),
-                        _bp1=('big_first_pay', 'sum'), _p3=('third_pay', 'sum'), _bp3=('big_third_pay', 'sum'),
-                        _loss=('customer_loss', 'sum')
+                        _bp1=('big_first_pay', 'sum'), _p3=('third_pay', 'sum'), _loss=('customer_loss', 'sum')
                     )
                     m = base_sim.merge(agg, left_on=["渠道", "打手", "姿势"], right_on=["channel", "operator_name", "method"], how="left").fillna(0)
                     cost_s = m['_fans'] * fan_price
                     out_df[f"{w_label}粉量"] = m['_fans'].astype(int)
                     out_df[f"{w_label}下载率"] = (m['_dl'] / m['_fans'].replace(0, pd.NA) * 100).fillna(0).round(2)
                     out_df[f"{w_label}大首冲占比"] = (m['_bp1'] / m['_p1'].replace(0, pd.NA) * 100).fillna(0).round(1)
-                    out_df[f"{w_label}大三单占比"] = (m['_bp3'] / m['_p3'].replace(0, pd.NA) * 100).fillna(0).round(1)
                     out_df[f"{w_label}三单成本"] = (cost_s / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                    out_df[f"{w_label}总客损"] = m['_loss'].round(1)
                     out_df[f"{w_label}三单客损"] = (m['_loss'] / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
-                    out_df[f"{w_label}资源倍数"] = (m['_loss'] / cost_s.replace(0, pd.NA)).fillna(0).round(1)
 
                     sf = int(m['_fans'].sum())
                     sdl = int(m['_dl'].sum())
                     sp1, sbp1 = int(m['_p1'].sum()), int(m['_bp1'].sum())
-                    sp3, sbp3 = int(m['_p3'].sum()), int(m['_bp3'].sum())
+                    sp3 = int(m['_p3'].sum())
                     sloss = round(float(m['_loss'].sum()), 1)
                     scost = sf * fan_price
                     tot_summaries.append(
                         f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 下载率 **{round(sdl/sf*100,2) if sf>0 else 0}%** ｜ "
-                        f"大首冲占比 **{round(sbp1/sp1*100,1) if sp1>0 else 0}%** ｜ 大三单占比 **{round(sbp3/sp3*100,1) if sp3>0 else 0}%** ｜ "
-                        f"三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ 三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}** ｜ "
-                        f"资源倍数 **{round(sloss/scost,1) if scost>0 else 0.0}**"
+                        f"大首冲占比 **{round(sbp1/sp1*100,1) if sp1>0 else 0}%** ｜ 三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ "
+                        f"总客损 **{sloss}** ｜ 三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}**"
                     )
 
                 render_native_fast_table(out_df, max_rows=1000, tbl_id="tab5_sim")
