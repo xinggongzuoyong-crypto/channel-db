@@ -414,8 +414,8 @@ else:
                             res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。指标：资源费=进粉*粉单价，预计三单成本=资源费/三充，预估资源倍数=客损/资源费。回答简洁精准。"}, {"role": "user", "content": f"数据：\n{ctx}\n\n问题：{prompt}"}])
                             reply = res.choices[0].message.content
                             st.write(reply)
-                         st.session_state.messages.append({"role": "assistant", "content": reply})
+                            st.session_state.messages.append({"role": "assistant", "content": reply})
                      except Exception as e:
-                         st.error(f"调用出错：{e}")
+                            st.error(f"调用出错：{e}")
 
  render_floating_ai_widget()
