@@ -216,36 +216,136 @@ def compute_all_tables(_df, period_str, f_price):
     ch_sum = calc_sum(['channel']).sort_values(by='客损', ascending=False)
     det_sum = calc_sum(['channel', 'operator_name', 'method']).sort_values(by='客损', ascending=False)
     return _df, latest_dt, daily_sum, det_sum, ch_sum
-
 def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows).reset_index(drop=True)
 
-    def highlight_ratio(val):
-        if isinstance(val, (int, float)):
-            if val > 3:
-                return 'background-color: #d4edda; color: #155724; font-weight: bold;'
-            elif 0 < val < 2:
-                return 'background-color: #f8d7da; color: #721c24; font-weight: bold;'
-        return ''
+    cols = list(display_df.columns)
+    ths = "".join([f"<th onclick='sortTbl({i})' title='点击排序'>{c} ⇅</th>" for i, c in enumerate(cols)])
+    
+    rows_html = []
+    for r_idx, row in display_df.iterrows():
+        tds = []
+        for c in cols:
+            val = row[c]
+            style = ""
+            if c in ["预估资源倍数", "倍数"] and isinstance(val, (int, float)):
+                if val > 3:
+                    style = "background-color:#d4edda; color:#155724; font-weight:bold;"
+                elif 0 < val < 2:
+                    style = "background-color:#f8d7da; color:#721c24; font-weight:bold;"
+            
+            if isinstance(val, float):
+                disp_v = f"{val:.2f}" if c in ["下载率(%)", "首充率(%)"] else f"{val:.1f}"
+            else:
+                disp_v = str(val)
+            
+            is_num = "1" if isinstance(val, (int, float)) else "0"
+            tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
+        rows_html.append(f"<tr>{''.join(tds)}</tr>")
 
-    styled_df = display_df.style
-    for col in ["预估资源倍数", "倍数"]:
-        if col in display_df.columns:
-            styled_df = styled_df.map(highlight_ratio, subset=[col])
-
-    fmt_dict = {c: "{:.2f}" for c in ["下载率(%)", "首充率(%)"] if c in display_df.columns}
-    fmt_dict.update({c: "{:.1f}" for c in ["客损", "总客损", "预估资源倍数", "倍数", "大首充占比(%)", "大三充占比(%)"] if c in display_df.columns})
-    if fmt_dict:
-        styled_df = styled_df.format(fmt_dict)
-
-    exact_height = min(len(display_df) * 35 + 45, 680)
-    st.dataframe(
-        styled_df,
-        use_container_width=True,
-        height=exact_height,
-        hide_index=True,
-        key=f"tbl_{tbl_id}_{len(display_df)}"
-    )
+    exact_height = min(len(display_df) * 31 + 82, 680)
+    html_code = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <style>
+        body {{ margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; user-select: none; }}
+        .wrap {{ border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; background: #fff; }}
+        .tbl-scroll {{ max-height: {exact_height - 38}px; overflow: auto; }}
+        table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; }}
+        th {{ position: sticky; top: 0; background: #f8fafc; color: #334155; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid #cbd5e1; border-right: 1px solid #f1f5f9; cursor: pointer; white-space: nowrap; z-index: 2; }}
+        th:hover {{ background: #e2e8f0; }}
+        td {{ padding: 6px 10px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f8fafc; color: #1e293b; white-space: nowrap; cursor: cell; }}
+        th:nth-child(-n+4), td:nth-child(-n+4) {{ text-align: left; }}
+        tr:hover td {{ background-color: #f8fafc; }}
+        td.sel {{ background-color: #dbeafe !important; outline: 1px solid #3b82f6; color: #1e3a8a !important; font-weight: 600; }}
+        .status-bar {{ height: 34px; background: #f1f5f9; border-top: 1px solid #cbd5e1; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #334155; }}
+        .status-bar b {{ color: #0f172a; font-size: 14px; }}
+        .sum-highlight {{ color: #15803d !important; font-size: 15px !important; }}
+    </style>
+    </head>
+    <body>
+    <div class="wrap">
+        <div class="tbl-scroll">
+            <table id="grid">
+                <thead><tr>{ths}</tr></thead>
+                <tbody>{''.join(rows_html)}</tbody>
+            </table>
+        </div>
+        <div class="status-bar" id="sbar">
+            <span>💡 提示：按住鼠标左键在数字格子上直接拖选，此处自动计算<b>总和、平均、计数</b></span>
+            <span>共 {len(display_df)} 行</span>
+        </div>
+    </div>
+    <script>
+        const tbl = document.getElementById('grid');
+        const sbar = document.getElementById('sbar');
+        let isDown = false, startCell = null;
+        function getCoords(td) {{ return {{ r: td.parentElement.rowIndex, c: td.cellIndex }}; }}
+        function clearSel() {{ tbl.querySelectorAll('td.sel').forEach(el => el.classList.remove('sel')); }}
+        function updateSum() {{
+            const sels = Array.from(tbl.querySelectorAll('td.sel'));
+            let nums = [];
+            sels.forEach(td => {{
+                if (td.dataset.num === "1") {{
+                    const v = parseFloat(td.innerText.replace(/,/g, ''));
+                    if (!isNaN(v)) nums.push(v);
+                }}
+            }});
+            if (nums.length > 0) {{
+                const sum = nums.reduce((a, b) => a + b, 0);
+                const avg = sum / nums.length;
+                sbar.innerHTML = `<span>📊 选区实时汇总 ｜ 计数：<b>${{nums.length}}</b> ｜ 总和：<b class="sum-highlight">${{Number(sum.toFixed(2))}}</b> ｜ 平均：<b>${{Number(avg.toFixed(2))}}</b></span><span>按住鼠标拖动可随时重新框选</span>`;
+            }} else if (sels.length > 0) {{
+                sbar.innerHTML = `<span>已选中 ${{sels.length}} 个文本格</span><span>共 {len(display_df)} 行</span>`;
+            }}
+        }}
+        function selectRange(c1, c2) {{
+            clearSel();
+            const rMin = Math.min(c1.r, c2.r), rMax = Math.max(c1.r, c2.r);
+            const cMin = Math.min(c1.c, c2.c), cMax = Math.max(c1.c, c2.c);
+            for (let r = rMin; r <= rMax; r++) {{
+                const row = tbl.rows[r];
+                if (!row) continue;
+                for (let c = cMin; c <= cMax; c++) {{
+                    if (row.cells[c]) row.cells[c].classList.add('sel');
+                }}
+            }}
+            updateSum();
+        }}
+        tbl.addEventListener('mousedown', (e) => {{
+            const td = e.target.closest('td');
+            if (!td) return;
+            isDown = true; startCell = getCoords(td);
+            selectRange(startCell, startCell);
+        }});
+        tbl.addEventListener('mouseover', (e) => {{
+            if (!isDown || !startCell) return;
+            const td = e.target.closest('td');
+            if (!td) return;
+            selectRange(startCell, getCoords(td));
+        }});
+        document.addEventListener('mouseup', () => {{ isDown = false; }});
+        let sortDir = {{}};
+        function sortTbl(colIdx) {{
+            const tbody = tbl.tBodies[0];
+            const rows = Array.from(tbody.rows);
+            const asc = !sortDir[colIdx];
+            sortDir[colIdx] = asc;
+            rows.sort((a, b) => {{
+                const va = a.cells[colIdx].innerText.trim();
+                const vb = b.cells[colIdx].innerText.trim();
+                const na = parseFloat(va), nb = parseFloat(vb);
+                if (!isNaN(na) && !isNaN(nb)) return asc ? na - nb : nb - na;
+                return asc ? va.localeCompare(vb, 'zh') : vb.localeCompare(va, 'zh');
+            }});
+            rows.forEach(r => tbody.appendChild(r));
+        }}
+    </script>
+    </body>
+    </html>
+    """
+    st.components.v1.html(html_code, height=exact_height + 6)
 
     if not target_df.empty and ("进粉" in target_df.columns or "粉量" in target_df.columns):
         fan_col = "进粉" if "进粉" in target_df.columns else "粉量"
@@ -264,51 +364,11 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
 
         if "进粉" in target_df.columns:
             st.info(
-                f"📊 **当前筛选全部 {len(target_df)} 条总计**（在表格内鼠标拉选格子后按 `Ctrl+C` 即可实时显示选中总和） ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
+                f"📊 **当前筛选全部 {len(target_df)} 条总计** ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
                 f"首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ 三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
             )
         else:
             st.info(f"📊 **当前筛选全部 {len(target_df)} 条总计** ｜ 粉量：**{t_fans}** ｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**")
-
-    st.components.v1.html("""
-    <script>
-    (function() {
-        const doc = window.parent.document;
-        if (doc.getElementById('excel-sel-sum-bar')) return;
-        const bar = doc.createElement('div');
-        bar.id = 'excel-sel-sum-bar';
-        Object.assign(bar.style, {
-            position: 'fixed', bottom: '12px', left: '24px', zIndex: '99998',
-            background: '#1e293b', color: '#f8fafc', padding: '6px 16px',
-            borderRadius: '8px', fontSize: '13px', boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-            display: 'none', fontFamily: 'sans-serif'
-        });
-        doc.body.appendChild(bar);
-
-        const calcAndShow = (txt) => {
-            if (!txt) return;
-            const nums = txt.trim().split(/[\t\n\r]+/)
-                .map(s => parseFloat(s.replace(/,/g, '').trim()))
-                .filter(n => !isNaN(n));
-            if (nums.length > 0) {
-                const sum = nums.reduce((a, b) => a + b, 0);
-                const avg = sum / nums.length;
-                bar.innerHTML = `🧮 <b>框选实时汇总</b>（已复制） ｜ 计数：<b>${nums.length}</b> ｜ 总和：<b style="color:#4ade80; font-size:15px;">${Number(sum.toFixed(2))}</b> ｜ 平均：<b>${Number(avg.toFixed(2))}</b>`;
-                bar.style.display = 'block';
-            }
-        };
-
-        doc.addEventListener('copy', () => {
-            setTimeout(async () => {
-                try {
-                    const clip = await window.parent.navigator.clipboard.readText();
-                    calcAndShow(clip);
-                } catch(e) {}
-            }, 50);
-        });
-    })();
-    </script>
-    """, height=0, width=0)
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
