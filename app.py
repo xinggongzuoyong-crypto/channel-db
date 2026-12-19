@@ -375,7 +375,12 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         th:hover {{ filter: brightness(0.95); }}
         td {{ padding: 5px 6px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f8fafc; color: #1e293b; white-space: nowrap; cursor: cell; text-align: center; }}
         tr:hover td {{ background-color: #f8fafc; }}
-        td.sel {{ background-color: #dbeafe !important; outline: 1px solid #3b82f6; color: #1e3a8a !important; font-weight: 600; }}
+        td.sel {{ box-shadow: inset 0 0 0 999px rgba(37, 99, 235, 0.12) !important; }}
+        td.sel-t {{ border-top: 2px solid #2563eb !important; }}
+        td.sel-b {{ border-bottom: 2px solid #2563eb !important; }}
+        td.sel-l {{ border-left: 2px solid #2563eb !important; }}
+        td.sel-r {{ border-right: 2px solid #2563eb !important; }}
+
         .status-bar {{ height: 32px; background: #f1f5f9; border-top: 1px solid #cbd5e1; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: #334155; }}
         .status-bar b {{ color: #0f172a; font-size: 13.5px; }}
         .sum-highlight {{ color: #15803d !important; font-size: 14.5px !important; }}
@@ -404,7 +409,10 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         const sbar = document.getElementById('sbar');
         let isDown = false, startCell = null, selBounds = null;
         function getCoords(td) {{ return {{ r: td.parentElement.rowIndex, c: td.cellIndex }}; }}
-        function clearSel() {{ tbl.querySelectorAll('td.sel').forEach(el => el.classList.remove('sel')); }}
+        function clearSel() {{
+            tbl.querySelectorAll('td.sel').forEach(el => el.classList.remove('sel', 'sel-t', 'sel-b', 'sel-l', 'sel-r'));
+        }}
+
 
         function getSelectedTSV() {{
             if (!selBounds) return "";
@@ -481,11 +489,18 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
                 const row = tbl.rows[r];
                 if (!row) continue;
                 for (let c = cMin; c <= cMax; c++) {{
-                    if (row.cells[c]) row.cells[c].classList.add('sel');
+                    const cell = row.cells[c];
+                    if (!cell) continue;
+                    cell.classList.add('sel');
+                    if (r === rMin) cell.classList.add('sel-t');
+                    if (r === rMax) cell.classList.add('sel-b');
+                    if (c === cMin) cell.classList.add('sel-l');
+                    if (c === cMax) cell.classList.add('sel-r');
                 }}
             }}
             updateSum();
         }}
+
 
         tbl.addEventListener('mousedown', (e) => {{
             const td = e.target.closest('td');
