@@ -12,12 +12,23 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 def get_bj_now():
     return datetime.utcnow() + timedelta(hours=8)
 
-st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layout="wide")
+st.set_page_config(page_title="渠道投放数据中心", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
 
+# 彻底隐藏右上角 Share/GitHub/菜单栏、右下角 Manage app 按钮，并优化侧边栏与主屏间距
 st.markdown("""
 <style>
-    .block-container { padding-top: 1.5rem; padding-bottom: 4.5rem; }
-    header[data-testid="stHeader"] { background: transparent; }
+    .block-container { padding-top: 1.0rem !important; padding-bottom: 3.5rem !important; max-width: 98% !important; }
+    header[data-testid="stHeader"] { background: transparent !important; pointer-events: none; }
+    [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
+    .stAppDeployButton, #MainMenu, footer, [data-testid="manage-app-button"],
+    div[class*="viewerBadge_container"], div[class*="StatusWidget"] {
+        display: none !important; visibility: hidden !important;
+    }
+    section[data-testid="stSidebar"] > div:first-child { padding-top: 1.2rem !important; }
+    section[data-testid="stSidebar"] div[role="radiogroup"] label {
+        padding: 6px 10px; border-radius: 6px; margin-bottom: 2px; transition: background 0.15s;
+    }
+    section[data-testid="stSidebar"] div[role="radiogroup"] label:hover { background-color: #e2e8f0; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -33,39 +44,6 @@ def load_all_data():
             break
         start_idx += 1000
     return pd.DataFrame(all_data)
-
-col_t1, col_t2 = st.columns([7, 3])
-with col_t1:
-    st.markdown("### 📊 渠道投放数据中心")
-with col_t2:
-    with st.popover("⚙️ 谷歌表格同步设置", use_container_width=True):
-        @st.cache_data(ttl=300)
-        def get_sheet_url_cached():
-            c = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
-            return c.data[0]["sheet_url"] if c.data else ""
-        saved_url = get_sheet_url_cached()
-        new_url = st.text_input("当月谷歌表格链接（需开启知道链接可查看）：", value=saved_url, placeholder="粘贴谷歌在线表格网址...")
-        c_b1, c_b2 = st.columns(2)
-        with c_b1:
-            if st.button("💾 保存链接", use_container_width=True):
-                supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
-                get_sheet_url_cached.clear()
-                st.success("已保存！每15分钟自动同步。")
-        with c_b2:
-            if st.button("🔄 立即同步", type="primary", use_container_width=True):
-                if new_url.strip():
-                    supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
-                    get_sheet_url_cached.clear()
-                    with st.spinner("同步中..."):
-                        cnt, msg = run_sync(new_url.strip())
-                        if cnt > 0:
-                            now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
-                            supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
-                            st.cache_data.clear()
-                            st.success(f"同步成功（{cnt}条）")
-                            st.rerun()
-                        else:
-                            st.error(msg)
 def process_and_upload(rows_list):
     records = []
     for row_idx, row in enumerate(rows_list):
@@ -98,70 +76,6 @@ def process_and_upload(rows_list):
         })
     return records
 
-with st.sidebar:
-    st.markdown("#### 📥 本地表格补充导入")
-    upload_mode = st.radio("录入方式：", ["📁 上传文件", "📋 粘贴文本"], horizontal=True, label_visibility="collapsed")
-    if upload_mode == "📁 上传文件":
-        uploaded_file = st.file_uploader("支持 .xlsx / .csv", type=["xlsx", "xls", "csv"], label_visibility="collapsed")
-        if uploaded_file is not None:
-            if st.button("🚀 一键导入并累加", type="primary", use_container_width=True):
-                try:
-                    raw_df = pd.read_csv(uploaded_file, header=None) if uploaded_file.name.endswith('.csv') else pd.read_excel(uploaded_file, header=None)
-                    records = process_and_upload(raw_df.values.tolist())
-                    if records:
-                        for i in range(0, len(records), 500):
-                            supabase.table("channel_stats").upsert(records[i:i+500]).execute()
-                        now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
-                        supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
-                        st.cache_data.clear()
-                        st.success(f"成功导入 {len(records)} 条！")
-                        st.rerun()
-                except Exception as e:
-                    st.error(f"读取失败：{e}")
-    else:
-        raw_text = st.text_area("直接粘贴明细行：", height=120)
-        if st.button("🚀 提交并累加", type="primary", use_container_width=True):
-            if raw_text.strip():
-                try:
-                    rows_list = [line.split('\t') for line in raw_text.strip().split('\n')]
-                    records = process_and_upload(rows_list)
-                    if records:
-                        for i in range(0, len(records), 500):
-                            supabase.table("channel_stats").upsert(records[i:i+500]).execute()
-                        now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
-                        supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
-                        st.cache_data.clear()
-                        st.success(f"成功导入 {len(records)} 条！")
-                        st.rerun()
-                except Exception as e:
-                    st.error(f"解析失败：{e}")
-
-    st.divider()
-    st.markdown("#### 🤖 AI 客服设置")
-    ai_provider = st.selectbox("模型平台", ["OpenRouter (DeepSeek)", "Groq (免费)", "DeepSeek"], label_visibility="collapsed")
-    default_key = "sk-or-v1-" + "3e63c24e32f29ab89a4e621462a44897437bb6a7abf354d7c73b3c951be0321e"
-    ai_api_key = st.text_input("输入 API Key", value=default_key, type="password", label_visibility="collapsed")
-
-    st.divider()
-    if "confirm_clear_mode" not in st.session_state:
-        st.session_state.confirm_clear_mode = False
-    if not st.session_state.confirm_clear_mode:
-        if st.button("🗑️ 清空所有数据", use_container_width=True):
-            st.session_state.confirm_clear_mode = True
-            st.rerun()
-    else:
-        st.error("⚠️ 确认清除全部历史记录？此操作【无法恢复】！")
-        col_c1, col_c2 = st.columns(2)
-        with col_c1:
-            if st.button("✅ 确认", type="primary", use_container_width=True):
-                supabase.table("channel_stats").delete().neq("op_id", "").execute()
-                st.cache_data.clear()
-                st.session_state.confirm_clear_mode = False
-                st.rerun()
-        with col_c2:
-            if st.button("❌ 取消", use_container_width=True):
-                st.session_state.confirm_clear_mode = False
-                st.rerun()
 df = load_all_data()
 
 @st.cache_data(ttl=300)
@@ -175,6 +89,129 @@ def get_saved_fan_price():
     val = res.data[0].get("fan_price") if res.data else 0.0
     return float(val) if val is not None else 0.0
 
+last_up = get_last_updated_cached()
+saved_fp = get_saved_fan_price()
+bj_now = get_bj_now()
+bj_today_str = bj_now.strftime('%Y-%m-%d')
+bj_clock_str = bj_now.strftime('%Y-%m-%d %H:%M')
+with st.sidebar:
+    st.markdown("### 📊 渠道投放数据中心")
+    st.markdown(
+        f"<div style='background:#f1f5f9; padding:8px 10px; border-radius:6px; font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;'>"
+        f"🇨🇳 北京时间：<b>{bj_clock_str}</b><br>"
+        f"🔄 上次同步：<b style='color:#1f77b4;'>{last_up}</b><br>"
+        f"📦 累计记录：<b>{len(df)}</b> 条</div>",
+        unsafe_allow_html=True
+    )
+
+    st.markdown("**📑 功能导航**")
+    view_tab = st.radio(
+        "功能导航",
+        ["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🧮 排粉模拟器"],
+        label_visibility="collapsed"
+    )
+
+    st.divider()
+    st.markdown("**⚙️ 统计参数**")
+    period = st.radio("统计周期（按北京时间）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=False)
+    fan_price = st.number_input("💰 平均粉单价（永久保存）：", min_value=0.0, value=saved_fp, step=0.5, format="%.2f")
+    if abs(fan_price - saved_fp) > 1e-6:
+        supabase.table("app_config").upsert({"id": 1, "fan_price": float(fan_price)}).execute()
+        get_saved_fan_price.clear()
+        st.rerun()
+
+    st.divider()
+    # 底部折叠工具箱：日常收起保持侧边栏极简美观
+    with st.expander("🔄 谷歌表格同步设置", expanded=False):
+        @st.cache_data(ttl=300)
+        def get_sheet_url_cached():
+            c = supabase.table("app_config").select("sheet_url").eq("id", 1).execute()
+            return c.data[0]["sheet_url"] if c.data else ""
+        saved_url = get_sheet_url_cached()
+        new_url = st.text_input("当月谷歌表格链接：", value=saved_url, placeholder="粘贴谷歌在线表格网址...")
+        c_b1, c_b2 = st.columns(2)
+        with c_b1:
+            if st.button("💾 保存链接", use_container_width=True):
+                supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
+                get_sheet_url_cached.clear()
+                st.success("已保存！")
+        with c_b2:
+            if st.button("🔄 立即同步", type="primary", use_container_width=True):
+                if new_url.strip():
+                    supabase.table("app_config").upsert({"id": 1, "sheet_url": new_url.strip()}).execute()
+                    get_sheet_url_cached.clear()
+                    with st.spinner("同步中..."):
+                        cnt, msg = run_sync(new_url.strip())
+                        if cnt > 0:
+                            now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
+                            supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
+                            st.cache_data.clear()
+                            st.success(f"成功({cnt}条)")
+                            st.rerun()
+                        else:
+                            st.error(msg)
+
+    with st.expander("📥 本地表格补充导入", expanded=False):
+        upload_mode = st.radio("录入方式：", ["📁 上传文件", "📋 粘贴文本"], horizontal=True, label_visibility="collapsed")
+        if upload_mode == "📁 上传文件":
+            uploaded_file = st.file_uploader("支持 .xlsx / .csv", type=["xlsx", "xls", "csv"], label_visibility="collapsed")
+            if uploaded_file is not None:
+                if st.button("🚀 一键导入并累加", type="primary", use_container_width=True):
+                    try:
+                        raw_df = pd.read_csv(uploaded_file, header=None) if uploaded_file.name.endswith('.csv') else pd.read_excel(uploaded_file, header=None)
+                        records = process_and_upload(raw_df.values.tolist())
+                        if records:
+                            for i in range(0, len(records), 500):
+                                supabase.table("channel_stats").upsert(records[i:i+500]).execute()
+                            now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
+                            supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
+                            st.cache_data.clear()
+                            st.success(f"成功导入 {len(records)} 条！")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"读取失败：{e}")
+        else:
+            raw_text = st.text_area("直接粘贴明细行：", height=100)
+            if st.button("🚀 提交并累加", type="primary", use_container_width=True):
+                if raw_text.strip():
+                    try:
+                        rows_list = [line.split('\t') for line in raw_text.strip().split('\n')]
+                        records = process_and_upload(rows_list)
+                        if records:
+                            for i in range(0, len(records), 500):
+                                supabase.table("channel_stats").upsert(records[i:i+500]).execute()
+                            now_str = get_bj_now().strftime('%Y-%m-%d %H:%M:%S')
+                            supabase.table("app_config").upsert({"id": 1, "last_updated": now_str}).execute()
+                            st.cache_data.clear()
+                            st.success(f"成功导入 {len(records)} 条！")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"解析失败：{e}")
+
+    with st.expander("🤖 AI 客服与高级管理", expanded=False):
+        ai_provider = st.selectbox("模型平台", ["OpenRouter (DeepSeek)", "Groq (免费)", "DeepSeek"])
+        default_key = "sk-or-v1-" + "3e63c24e32f29ab89a4e621462a44897437bb6a7abf354d7c73b3c951be0321e"
+        ai_api_key = st.text_input("输入 API Key", value=default_key, type="password")
+        st.divider()
+        if "confirm_clear_mode" not in st.session_state:
+            st.session_state.confirm_clear_mode = False
+        if not st.session_state.confirm_clear_mode:
+            if st.button("🗑️ 清空所有数据", use_container_width=True):
+                st.session_state.confirm_clear_mode = True
+                st.rerun()
+        else:
+            st.error("⚠️ 确认清除全部历史记录？此操作【无法恢复】！")
+            col_c1, col_c2 = st.columns(2)
+            with col_c1:
+                if st.button("✅ 确认", type="primary", use_container_width=True):
+                    supabase.table("channel_stats").delete().neq("op_id", "").execute()
+                    st.cache_data.clear()
+                    st.session_state.confirm_clear_mode = False
+                    st.rerun()
+            with col_c2:
+                if st.button("❌ 取消", use_container_width=True):
+                    st.session_state.confirm_clear_mode = False
+                    st.rerun()
 @st.cache_data(ttl=900)
 def compute_all_tables(_df, period_str, f_price, bj_today_str):
     _df = _df.copy()
@@ -469,35 +506,9 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         else:
             st.info(f"📊 **当前筛选全部 {len(target_df)} 条总计** ｜ 粉量：**{t_fans}** ｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**")
 if df.empty:
-    st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
+    st.info("👋 暂无数据！请点击左侧边栏底部【🔄 谷歌表格同步设置】粘贴表格链接并同步，或展开【📥 本地表格补充导入】上传 Excel。")
 else:
-    last_up = get_last_updated_cached()
-    saved_fp = get_saved_fan_price()
-    bj_now = get_bj_now()
-    bj_today_str = bj_now.strftime('%Y-%m-%d')
-    bj_clock_str = bj_now.strftime('%Y-%m-%d %H:%M')
-
-    col_p1, col_p2, col_p3 = st.columns([3.8, 2.2, 4.0])
-    with col_p1:
-        period = st.radio("⏱️ 统计周期（按北京时间）：", ["全部历史总数据", "近3天总数据", "近7天总数据"], horizontal=True)
-    with col_p2:
-        fan_price = st.number_input("💰 平均粉单价（永久保存）：", min_value=0.0, value=saved_fp, step=0.5, format="%.2f")
-        if abs(fan_price - saved_fp) > 1e-6:
-            supabase.table("app_config").upsert({"id": 1, "fan_price": float(fan_price)}).execute()
-            get_saved_fan_price.clear()
-            st.rerun()
-
     df, bj_today_dt, daily_summary, detail_summary, channel_summary = compute_all_tables(df, period, fan_price, bj_today_str)
-    with col_p3:
-        st.markdown(f"<div style='text-align:right; color:#666; padding-top:26px; font-size:13px;'>🇨🇳 北京时间 <b>{bj_clock_str}</b> · 累计 <b>{len(df)}</b> 条 · 上次同步 <b style='color:#1f77b4;'>{last_up}</b></div>", unsafe_allow_html=True)
-
-    view_tab = st.radio(
-        "📑 选择数据看板：",
-        ["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🧮 排粉模拟器"],
-        horizontal=True,
-        label_visibility="collapsed"
-    )
-    st.divider()
 
     if view_tab == "📅 每日渠道-打手-姿势数据":
         f1, f2, f3 = st.columns(3)
@@ -527,6 +538,7 @@ else:
 
     elif view_tab == "🏆 渠道大盘总数据":
         render_native_fast_table(channel_summary, max_rows=1000, tbl_id="tab3")
+
     elif view_tab == "🏅 资源排行榜":
         rank_period = st.radio("📊 选择排行榜周期（严格按北京时间计算）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
         days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
@@ -557,7 +569,6 @@ else:
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
         render_native_fast_table(op_rank_df, max_rows=1000, tbl_id="tab4_op")
-
     elif view_tab == "🧮 排粉模拟器":
         st.markdown("#### 🧮 排粉模拟器（粘贴今日排粉组合，一键透视过去 3天 / 7天 / 15天 / 30天 历史表现）")
         sel_windows = st.multiselect(
@@ -639,6 +650,7 @@ else:
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim")
                 for line_info in tot_summaries:
                     st.info(line_info)
+
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
@@ -747,84 +759,3 @@ else:
                                 st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
-    st.components.v1.html("""
-    <script>
-    (function() {
-        const doc = window.parent.document;
-        setInterval(() => {
-            const winMarker = doc.querySelector('.ai-win-anchor');
-            if (winMarker) {
-                const targetEl = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
-                if (targetEl && !targetEl.dataset.floatReady) {
-                    targetEl.dataset.floatReady = "true";
-                    const isBtnOnly = targetEl.querySelector('button') && !targetEl.querySelector('textarea');
-                    if (isBtnOnly) {
-                        Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "48px", right: "24px", zIndex: "99999", width: "auto"
-                        });
-                    } else {
-                        Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "48px", right: "24px", zIndex: "99999",
-                            width: "420px", height: "480px", minWidth: "320px", minHeight: "360px",
-                            maxWidth: "95vw", maxHeight: "90vh", backgroundColor: "#ffffff",
-                            borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
-                            overflow: "hidden", paddingTop: "14px"
-                        });
-                        const syncInnerHeight = (boxHeight) => {
-                            targetEl.querySelectorAll('div').forEach(d => {
-                                if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== targetEl) {
-                                    const targetH = Math.max(150, boxHeight - 175);
-                                    d.style.height = targetH + "px"; d.style.maxHeight = targetH + "px";
-                                }
-                            });
-                        };
-                        syncInnerHeight(480);
-                        const resizeHandle = doc.createElement('div');
-                        resizeHandle.innerHTML = '↖';
-                        Object.assign(resizeHandle.style, {
-                            position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
-                            cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10', userSelect: 'none'
-                        });
-                        targetEl.appendChild(resizeHandle);
-                        let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
-                        resizeHandle.addEventListener("mousedown", (e) => {
-                            resizing = true; const rect = targetEl.getBoundingClientRect();
-                            targetEl.style.left = rect.left + "px"; targetEl.style.top = rect.top + "px";
-                            targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
-                            rStartX = e.clientX; rStartY = e.clientY; rOrigW = rect.width; rOrigH = rect.height;
-                            rOrigLeft = rect.left; rOrigTop = rect.top; e.preventDefault(); e.stopPropagation();
-                        });
-                        const headerBar = targetEl.querySelector('div[data-testid="stHorizontalBlock"]');
-                        let dragging = false, sx, sy, ol, ot;
-                        if (headerBar) {
-                            headerBar.style.cursor = "move";
-                            headerBar.addEventListener("mousedown", (e) => {
-                                if (e.target.closest("button")) return;
-                                dragging = true; const r = targetEl.getBoundingClientRect();
-                                targetEl.style.left = r.left + "px"; targetEl.style.top = r.top + "px";
-                                targetEl.style.right = "auto"; targetEl.style.bottom = "auto";
-                                sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top; e.preventDefault();
-                            });
-                        }
-                        doc.addEventListener("mousemove", (e) => {
-                            if (resizing) {
-                                const newW = Math.max(320, rOrigW + (rStartX - e.clientX));
-                                const newH = Math.max(360, rOrigH + (rStartY - e.clientY));
-                                targetEl.style.width = newW + "px"; targetEl.style.height = newH + "px";
-                                targetEl.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
-                                targetEl.style.top = (rOrigTop - (newH - rOrigH)) + "px";
-                                syncInnerHeight(newH);
-                            } else if (dragging) {
-                                targetEl.style.left = (ol + e.clientX - sx) + "px";
-                                targetEl.style.top = (ot + e.clientY - sy) + "px";
-                            }
-                        });
-                        doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
-                    }
-                }
-            }
-        }, 300);
-    })();
-    </script>
-    """, height=0, width=0)
