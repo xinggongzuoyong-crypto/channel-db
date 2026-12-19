@@ -220,7 +220,6 @@ def compute_all_tables(_df, period_str, f_price):
 def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows).reset_index(drop=True)
 
-    # 1. 资源倍数 >3 标绿、<2 标红
     def highlight_ratio(val):
         if isinstance(val, (int, float)):
             if val > 3:
@@ -248,7 +247,6 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         key=f"tbl_{tbl_id}_{len(display_df)}"
     )
 
-    # 2. 顶部/底部整体汇总条
     if not target_df.empty and ("进粉" in target_df.columns or "粉量" in target_df.columns):
         fan_col = "进粉" if "进粉" in target_df.columns else "粉量"
         loss_col = "客损" if "客损" in target_df.columns else "总客损"
@@ -266,13 +264,12 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
 
         if "进粉" in target_df.columns:
             st.info(
-                f"📊 **当前筛选全部 {len(target_df)} 条总计**（鼠标在表格内拉选格子后按 `Ctrl+C` 即可实时显示选中总和） ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
+                f"📊 **当前筛选全部 {len(target_df)} 条总计**（在表格内鼠标拉选格子后按 `Ctrl+C` 即可实时显示选中总和） ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
                 f"首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ 三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
             )
         else:
             st.info(f"📊 **当前筛选全部 {len(target_df)} 条总计** ｜ 粉量：**{t_fans}** ｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**")
 
-    # 3. 注入纯前端框选/复制实时求和栏（零延迟、绝不白屏）
     st.components.v1.html("""
     <script>
     (function() {
@@ -312,12 +309,6 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     })();
     </script>
     """, height=0, width=0)
-
-                f"{prefix_label} ｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ "
-                f"三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
-            )
-        else:
-            st.info(f"{prefix_label} ｜ 粉量：**{t_fans}** ｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**")
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
