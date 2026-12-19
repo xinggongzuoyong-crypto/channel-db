@@ -239,21 +239,21 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         for c in cols:
             val = row[c]
             style = ""
-            if c in ["预估资源倍数", "倍数"] and isinstance(val, (int, float)):
+            if any(k in c for k in ["预估资源倍数", "倍数"]) and isinstance(val, (int, float)):
                 if val > 3:
                     style = "background-color:#d4edda; color:#155724; font-weight:bold;"
                 elif 0 < val < 2:
                     style = "background-color:#f8d7da; color:#721c24; font-weight:bold;"
             
             if isinstance(val, float):
-                if c in ["下载率", "首充率"]:
+                if any(k in c for k in ["下载率", "首充率"]):
                     disp_v = f"{val:.2f}%"
-                elif c in ["大首充占比", "大三充占比"]:
+                elif any(k in c for k in ["大首充占比", "大三充占比", "大三单占比"]):
                     disp_v = f"{val:.1f}%"
                 else:
                     disp_v = f"{val:.1f}"
             else:
-                disp_v = f"{val}%" if c in pct_cols else str(val)
+                disp_v = f"{val}%" if (c in pct_cols or any(k in c for k in ["下载率", "首充率", "大首充占比", "大三充占比", "大三单占比"])) else str(val)
             
             is_num = "1" if isinstance(val, (int, float)) else "0"
             tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
@@ -409,7 +409,7 @@ else:
 
     view_tab = st.radio(
         "📑 选择数据看板：",
-        ["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜"],
+        ["📅 每日渠道-打手-姿势数据", "🎯 渠道-打手-姿势周期总数据", "🏆 渠道大盘总数据", "🏅 资源排行榜", "🧮 排粉模拟器"],
         horizontal=True,
         label_visibility="collapsed"
     )
@@ -441,7 +441,6 @@ else:
 
     elif view_tab == "🏆 渠道大盘总数据":
         render_native_fast_table(channel_summary, max_rows=1000, tbl_id="tab3")
-
     elif view_tab == "🏅 资源排行榜":
         rank_period = st.radio("📊 选择排行榜周期（严格按北京时间计算）：", ["近30天排行", "15天排行", "7天排行", "3天排行"], horizontal=True, key="rank_p")
         days_map = {"近30天排行": 29, "15天排行": 14, "7天排行": 6, "3天排行": 2}
@@ -472,6 +471,74 @@ else:
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
         render_native_fast_table(op_rank_df, max_rows=1000, tbl_id="tab4_op")
+
+    elif view_tab == "🧮 排粉模拟器":
+        st.markdown("#### 🧮 排粉模拟器（粘贴今日排粉组合，自动透视过去 3天 / 7天 / 15天 / 30天 历史表现）")
+        sim_c1, sim_c2 = st.columns([6.5, 3.5])
+        with sim_c1:
+            sim_raw = st.text_area(
+                "直接从表格复制【渠道  打手  姿势】三列粘贴到下方（支持 Tab 分隔或空格分隔，每行一组）：",
+                height=130,
+                placeholder="例如：\n懂\t叶安\tq站\n阿索洛\t小七\t抖音直播\n七百万\t阿杰\t快手私信",
+                key="sim_paste_box"
+            )
+        with sim_c2:
+            sel_windows = st.multiselect(
+                "选择要对比的历史周期（默认全选）：",
+                ["3天", "7天", "15天", "30天"],
+                default=["3天", "7天", "15天", "30天"],
+                key="sim_win_sel"
+            )
+            st.caption("💡 提示：直接框选排粉表里的【渠道、打手、姿势】三列复制粘贴进来即可，会自动按出现顺序生成大表。")
+
+        if sim_raw.strip() and sel_windows:
+            import re
+            pairs = []
+            for line in sim_raw.strip().split('\n'):
+                parts = [p.strip() for p in (line.split('\t') if '\t' in line else re.split(r'\s+', line.strip())) if p.strip()]
+                if len(parts) >= 3:
+                    pairs.append((parts[0], parts[1], parts[2]))
+            if not pairs:
+                st.warning("⚠️ 未识别到有效的【渠道 打手 姿势】三列数据，请确保每行包含这 3 项。")
+            else:
+                base_sim = pd.DataFrame(pairs, columns=["渠道", "打手", "姿势"])
+                win_days = {"3天": 2, "7天": 6, "15天": 14, "30天": 29}
+                out_df = base_sim.copy()
+                tot_summaries = []
+
+                for w_label in sel_windows:
+                    sub_d = df[df['record_date'] >= (bj_today_dt - timedelta(days=win_days[w_label]))]
+                    agg = sub_d.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(
+                        _fans=('fans', 'sum'), _dl=('downloads', 'sum'), _p1=('first_pay', 'sum'),
+                        _bp1=('big_first_pay', 'sum'), _p3=('third_pay', 'sum'), _bp3=('big_third_pay', 'sum'),
+                        _loss=('customer_loss', 'sum')
+                    )
+                    m = base_sim.merge(agg, left_on=["渠道", "打手", "姿势"], right_on=["channel", "operator_name", "method"], how="left").fillna(0)
+                    cost_s = m['_fans'] * fan_price
+                    out_df[f"{w_label}粉量"] = m['_fans'].astype(int)
+                    out_df[f"{w_label}下载率"] = (m['_dl'] / m['_fans'].replace(0, pd.NA) * 100).fillna(0).round(2)
+                    out_df[f"{w_label}大首冲占比"] = (m['_bp1'] / m['_p1'].replace(0, pd.NA) * 100).fillna(0).round(1)
+                    out_df[f"{w_label}大三单占比"] = (m['_bp3'] / m['_p3'].replace(0, pd.NA) * 100).fillna(0).round(1)
+                    out_df[f"{w_label}三单成本"] = (cost_s / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                    out_df[f"{w_label}三单客损"] = (m['_loss'] / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                    out_df[f"{w_label}资源倍数"] = (m['_loss'] / cost_s.replace(0, pd.NA)).fillna(0).round(1)
+
+                    sf = int(m['_fans'].sum())
+                    sdl = int(m['_dl'].sum())
+                    sp1, sbp1 = int(m['_p1'].sum()), int(m['_bp1'].sum())
+                    sp3, sbp3 = int(m['_p3'].sum()), int(m['_bp3'].sum())
+                    sloss = round(float(m['_loss'].sum()), 1)
+                    scost = sf * fan_price
+                    tot_summaries.append(
+                        f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 下载率 **{round(sdl/sf*100,2) if sf>0 else 0}%** ｜ "
+                        f"大首冲占比 **{round(sbp1/sp1*100,1) if sp1>0 else 0}%** ｜ 大三单占比 **{round(sbp3/sp3*100,1) if sp3>0 else 0}%** ｜ "
+                        f"三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ 三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}** ｜ "
+                        f"资源倍数 **{round(sloss/scost,1) if scost>0 else 0.0}**"
+                    )
+
+                render_native_fast_table(out_df, max_rows=1000, tbl_id="tab5_sim")
+                for line_info in tot_summaries:
+                    st.info(line_info)
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
