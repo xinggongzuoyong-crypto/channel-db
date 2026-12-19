@@ -384,9 +384,9 @@ else:
                 with chat_box.chat_message("assistant"):
                     with st.spinner("分析中..."):
                         try:
-                           b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
-                         m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
-                         client = OpenAI(api_key=ai_api_key, base_url=b_url)
+                            b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
+                            m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
+                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
 
                             df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
                             df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
@@ -397,10 +397,10 @@ else:
                             ctx = f"粉单价：{fan_price}\n【大盘总计】：全部({s_all}) | 近7天({s_7d}) | 近3天({s_3d})\n【当前周期({period})全部渠道明细】：\n{channel_summary.to_csv(index=False)}\n【当前周期打手姿势前50】：\n{detail_summary.head(50).to_csv(index=False)}"
                             res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": "你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(保留1位小数)，三单客损=客损/三充(取整)。请基于提供的全部数据精准计算并给出简明落地建议。"}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
                             reply = res.choices[0].message.content
-
                             st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
                         except Exception as e:
                             st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
+
