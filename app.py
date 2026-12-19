@@ -4,6 +4,7 @@ from supabase import create_client
 from datetime import timedelta, datetime
 from openai import OpenAI
 from sync import run_sync
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 SUPABASE_URL = "https://" + "lbaipxnqteebcfdiyrkp" + ".supabase.co"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYWlweG5xdGVlYmNmZGl5cmtwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NzU2ODMsImV4cCI6MjExMzI1MTY4M30.xBTOMcvM2iWN9N2YcuRX9Sd8f9jGiTTHfblBXUpKul4"
@@ -184,11 +185,20 @@ def build_base_summaries(_df):
     )
     return _df, daily_base
 
-# 零外部依赖原生极速表格：0.05秒秒开，自带红绿高亮、点击表头升降序、实时合计栏
+ratio_cell_style = JsCode("""
+function(params) {
+    if (params.value > 3) {
+        return {'backgroundColor': '#d4edda', 'color': '#155724', 'fontWeight': 'bold'};
+    } else if (params.value > 0 && params.value < 2) {
+        return {'backgroundColor': '#f8d7da', 'color': '#721c24', 'fontWeight': 'bold'};
+    }
+    return null;
+}
+""")
+
 def render_native_fast_table(target_df, max_rows=300):
     display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows)
     
-    # 顶部自动合计汇总条（当前筛选结果的总和与平均一目了然）
     if not display_df.empty and "进粉" in display_df.columns:
         t_fans = int(display_df["进粉"].sum())
         t_dl = int(display_df["下载"].sum())
@@ -199,29 +209,46 @@ def render_native_fast_table(target_df, max_rows=300):
         t_mult = round(t_loss / t_cost, 1) if t_cost > 0 else 0.0
         st.caption(f"📊 **当前列表共 {len(target_df)} 条**（展示前 {len(display_df)} 条）｜ 合计进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}** ｜ 三充：**{t_p3}** ｜ 总客损：**{t_loss}** ｜ 资源费：**{t_cost}** ｜ 综合倍数：**{t_mult}**")
 
-    # 为【预估资源倍数】或【倍数】添加 >3 标绿、<2 标红 样式
-    def highlight_ratio(val):
-        if isinstance(val, (int, float)):
-            if val > 3:
-                return 'background-color: #d4edda; color: #155724; font-weight: bold;'
-            elif 0 < val < 2:
-                return 'background-color: #f8d7da; color: #721c24; font-weight: bold;'
-        return ''
+    gb = GridOptionsBuilder.from_dataframe(display_df)
+    gb.configure_default_column(resizable=True, sortable=True, filter=False, suppressMenu=True, minWidth=30, flex=0.55)
+    for col in display_df.columns:
+        if col == "排名":
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=42, flex=0.45)
+        elif col == "姿势":
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=90, flex=1.75)
+        elif col in ["渠道", "打手"]:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=46, flex=0.72)
+        elif col == "当天日期":
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=66, flex=0.9)
+        elif col in ["预估资源倍数", "倍数"]:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75, cellStyle=ratio_cell_style)
+        elif col in ["客损", "总客损", "粉量", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "三单客损"]:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=44, flex=0.72)
+        else:
+            gb.configure_column(col, filter=False, suppressMenu=True, minWidth=30, flex=0.52)
 
-    ratio_cols = [c for c in ["预估资源倍数", "倍数"] if c in display_df.columns]
-    styled_df = display_df.style.map(highlight_ratio, subset=ratio_cols) if ratio_cols else display_df
-    
-    # 格式化小数位数，防止出现一长串小数
-    fmt_dict = {c: "{:.2f}" for c in ["下载率(%)", "首充率(%)"] if c in display_df.columns}
-    for c in ["预估资源倍数", "倍数"]:
-        if c in display_df.columns: fmt_dict[c] = "{:.1f}"
-    if "客损" in display_df.columns: fmt_dict["客损"] = "{:.1f}"
-    if "总客损" in display_df.columns: fmt_dict["总客损"] = "{:.1f}"
-    if ratio_cols:
-        styled_df = styled_df.format(fmt_dict)
-
-    exact_height = min(len(display_df) * 35 + 42, 760)
-    st.dataframe(styled_df, use_container_width=True, height=exact_height, hide_index=True)
+    grid_opts = {
+        "enableRangeSelection": True,
+        "suppressMenuHide": True,
+        "localeText": {
+            "sum": "总和", "avg": "平均", "count": "计数", "min": "最小", "max": "最大",
+            "totalRows": "总行数", "totalAndFilteredRows": "行数"
+        },
+        "statusBar": {
+            "statusPanels": [
+                {"statusPanel": "agAggregationComponent", "align": "left", "statusPanelParams": {"aggFuncs": ["sum", "avg", "count"]}},
+                {"statusPanel": "agTotalAndFilteredRowCountComponent", "align": "right"}
+            ]
+        }
+    }
+    gb.configure_grid_options(**grid_opts)
+    exact_height = min(len(display_df) * 28 + 115, 760)
+    AgGrid(
+        display_df, gridOptions=gb.build(), height=exact_height, fit_columns_on_grid_load=True,
+        update_on=[], allow_unsafe_jscode=True, enable_enterprise_modules=True,
+        custom_css={".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {"display": "none !important"}},
+        key=f"ag_{hash(tuple(display_df.columns))}_{len(display_df)}"
+    )
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
 else:
@@ -330,8 +357,6 @@ else:
     with tab2: render_tab2()
     with tab3: render_native_fast_table(channel_summary, max_rows=300)
     with tab4: render_tab4()
-
-    # 右下角官网级悬浮 AI 客服小窗口（每个人会话完全独立隔离）
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
@@ -343,8 +368,7 @@ else:
         st.markdown('<div class="ai-win-anchor"></div>', unsafe_allow_html=True)
         with st.container(border=True):
             h1, h2, h3 = st.columns([5.8, 2.2, 2.0])
-            with h1:
-                st.markdown("**🤖 智能助手** *(拖动标题移动)*")
+            with h1: st.markdown("**🤖 智能助手** *(拖动标题移动)*")
             with h2:
                 if st.button("清空", key="clear_chat_btn", use_container_width=True):
                     st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！已加载 {len(memories)} 条团队经验。"}]
@@ -396,15 +420,10 @@ else:
                             m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
 
-                            # 1. 全量每日大盘汇总（涵盖数据库里所有日期，一天不漏）
-                            daily_tot = daily_summary.groupby('当天日期', as_index=False).agg(
-                                进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('first_pay' if 'first_pay' in daily_summary else '首充','sum'),
-                                一单=('一单','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')
-                            ).sort_values('当天日期', ascending=False)
+                            daily_tot = daily_summary.groupby('当天日期', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 一单=('一单','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('当天日期', ascending=False)
                             daily_tot['三单客损'] = (daily_tot['客损'] / daily_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
                             daily_tot['倍数'] = (daily_tot['客损'] / daily_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
 
-                            # 2. 全量渠道总汇总 & 全量打手总汇总（涵盖所有渠道和所有打手）
                             all_ch_tot = daily_summary.groupby('channel', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
                             all_ch_tot['倍数'] = (all_ch_tot['客损'] / all_ch_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
 
@@ -412,40 +431,22 @@ else:
                             all_op_tot['三单客损'] = (all_op_tot['客损'] / all_op_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
                             all_op_tot['倍数'] = (all_op_tot['客损'] / all_op_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
 
-                            # 3. 智能全库钻取：根据提问中的日期（如19号）、渠道名或打手名，从全表提取对应每日明细
-                            matched_daily = daily_summary.copy()
                             import re
                             day_nums = re.findall(r'(\d{1,2})[号日]', prompt)
-                            matched_rows = []
-                            if day_nums:
-                                for d_n in day_nums:
-                                    d_pad = d_n.zfill(2)
-                                    sub = matched_daily[matched_daily['当天日期'].str.endswith(f"-{d_pad}")]
-                                    if not sub.empty:
-                                        matched_rows.append(sub)
-                            # 按渠道或打手关键词钻取
-                            for ch_name in daily_summary['channel'].unique():
-                                if str(ch_name) in prompt:
-                                    matched_rows.append(matched_daily[matched_daily['channel'] == ch_name].head(120))
-                            for op_name in daily_summary['operator_name'].unique():
-                                if len(str(op_name)) >= 2 and str(op_name) in prompt:
-                                    matched_rows.append(matched_daily[matched_daily['operator_name'] == op_name].head(120))
+                            matched_rows = [daily_summary[daily_summary['当天日期'].str.endswith(f"-{d.zfill(2)}")] for d in day_nums]
+                            matched_rows += [daily_summary[daily_summary['channel'] == c].head(120) for c in daily_summary['channel'].unique() if str(c) in prompt]
+                            matched_rows += [daily_summary[daily_summary['operator_name'] == o].head(120) for o in daily_summary['operator_name'].unique() if len(str(o)) >= 2 and str(o) in prompt]
 
                             drill_text = ""
                             if matched_rows:
                                 drill_df = pd.concat(matched_rows).drop_duplicates().head(250)
-                                drill_text = f"\n【针对你提问精准提取的原始每日明细（共{len(drill_df)}条）】：\n{drill_df[['当天日期','channel','operator_name','method','进粉','下载','首充','一单','三充','客损','资源费','三单客损','预估资源倍数']].to_csv(index=False)}"
+                                if not drill_df.empty:
+                                    drill_text = f"\n【针对提问提取的原始每日明细】：\n{drill_df[['当天日期','channel','operator_name','method','进粉','下载','首充','一单','三充','客损','资源费','三单客损','预估资源倍数']].to_csv(index=False)}"
 
                             mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
-                            sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。基础公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
-                            
-                            ctx = (
-                                f"当前平均粉单价：{fan_price} | 数据最新日期：{latest_date.strftime('%Y-%m-%d')}\n"
-                                f"【全库所有日期每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n"
-                                f"【全库所有渠道累计汇总】：\n{all_ch_tot.to_csv(index=False)}\n"
-                                f"【全库所有打手-姿势累计汇总（按客损排序前150）】：\n{all_op_tot.head(150).to_csv(index=False)}"
-                                f"{drill_text}"
-                            )
+                            sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
+                            ctx = f"粉单价：{fan_price} | 最新日期：{latest_date.strftime('%Y-%m-%d')}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
+
                             res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
                             reply = res.choices[0].message.content
                             st.write(reply)
@@ -472,13 +473,8 @@ else:
                     fontSize: '14px', cursor: 'pointer', display: 'none'
                 });
                 doc.body.appendChild(openPill);
-                openPill.onclick = () => {
-                    const box = doc.querySelector('.ai-floating-box');
-                    if (box) box.style.display = 'block';
-                    openPill.style.display = 'none';
-                };
+                openPill.onclick = () => { const b = doc.querySelector('.ai-floating-box'); if (b) b.style.display = 'block'; openPill.style.display = 'none'; };
             }
-
             const winMarker = doc.querySelector('.ai-win-anchor');
             if (winMarker) {
                 const winBox = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
@@ -492,43 +488,31 @@ else:
                         borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
                         overflow: "hidden", paddingTop: "14px"
                     });
-
-                    // 精准查找内层带 280px 固定高度的聊天消息滚动区，并随外框高度同步拉伸
                     const syncInnerHeight = (boxHeight) => {
-                        const allDivs = winBox.querySelectorAll('div');
-                        for (let d of allDivs) {
+                        winBox.querySelectorAll('div').forEach(d => {
                             if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== winBox) {
                                 const targetH = Math.max(150, boxHeight - 175);
-                                d.style.height = targetH + "px";
-                                d.style.maxHeight = targetH + "px";
+                                d.style.height = targetH + "px"; d.style.maxHeight = targetH + "px";
                             }
-                        }
+                        });
                     };
                     syncInnerHeight(480);
-
                     const resizeHandle = doc.createElement('div');
                     resizeHandle.innerHTML = '↖';
-                    resizeHandle.title = '按住左上角可自由扩大/缩小窗口';
                     Object.assign(resizeHandle.style, {
                         position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
                         cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10',
-                        userSelect: 'none'
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10', userSelect: 'none'
                     });
                     winBox.appendChild(resizeHandle);
 
                     let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
                     resizeHandle.addEventListener("mousedown", (e) => {
-                        resizing = true;
-                        const rect = winBox.getBoundingClientRect();
-                        winBox.style.left = rect.left + "px";
-                        winBox.style.top = rect.top + "px";
-                        winBox.style.right = "auto";
-                        winBox.style.bottom = "auto";
-                        rStartX = e.clientX; rStartY = e.clientY;
-                        rOrigW = rect.width; rOrigH = rect.height;
-                        rOrigLeft = rect.left; rOrigTop = rect.top;
-                        e.preventDefault(); e.stopPropagation();
+                        resizing = true; const rect = winBox.getBoundingClientRect();
+                        winBox.style.left = rect.left + "px"; winBox.style.top = rect.top + "px";
+                        winBox.style.right = "auto"; winBox.style.bottom = "auto";
+                        rStartX = e.clientX; rStartY = e.clientY; rOrigW = rect.width; rOrigH = rect.height;
+                        rOrigLeft = rect.left; rOrigTop = rect.top; e.preventDefault(); e.stopPropagation();
                     });
 
                     const headerBar = winBox.querySelector('div[data-testid="stHorizontalBlock"]');
@@ -537,25 +521,18 @@ else:
                         headerBar.style.cursor = "move";
                         headerBar.addEventListener("mousedown", (e) => {
                             if (e.target.closest("button")) return;
-                            dragging = true;
-                            const r = winBox.getBoundingClientRect();
-                            winBox.style.left = r.left + "px";
-                            winBox.style.top = r.top + "px";
-                            winBox.style.right = "auto";
-                            winBox.style.bottom = "auto";
-                            sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top;
-                            e.preventDefault();
+                            dragging = true; const r = winBox.getBoundingClientRect();
+                            winBox.style.left = r.left + "px"; winBox.style.top = r.top + "px";
+                            winBox.style.right = "auto"; winBox.style.bottom = "auto";
+                            sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top; e.preventDefault();
                         });
                     }
 
                     doc.addEventListener("mousemove", (e) => {
                         if (resizing) {
-                            const dx = rStartX - e.clientX;
-                            const dy = rStartY - e.clientY;
-                            const newW = Math.max(320, rOrigW + dx);
-                            const newH = Math.max(360, rOrigH + dy);
-                            winBox.style.width = newW + "px";
-                            winBox.style.height = newH + "px";
+                            const newW = Math.max(320, rOrigW + (rStartX - e.clientX));
+                            const newH = Math.max(360, rOrigH + (rStartY - e.clientY));
+                            winBox.style.width = newW + "px"; winBox.style.height = newH + "px";
                             winBox.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
                             winBox.style.top = (rOrigTop - (newH - rOrigH)) + "px";
                             syncInnerHeight(newH);
@@ -567,16 +544,10 @@ else:
                     doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
 
                     const minBtn = doc.getElementById('js-min-ai-btn');
-                    if (minBtn) {
-                        minBtn.onclick = () => {
-                            winBox.style.display = 'none';
-                            openPill.style.display = 'block';
-                        };
-                    }
+                    if (minBtn) minBtn.onclick = () => { winBox.style.display = 'none'; openPill.style.display = 'block'; };
                 }
             }
         }, 300);
     })();
     </script>
     """, height=0, width=0)
-
