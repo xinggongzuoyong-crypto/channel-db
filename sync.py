@@ -19,48 +19,50 @@ def run_sync(custom_url=None):
     if not id_match:
         return 0, "链接格式不对，请确保复制完整的谷歌表格网址"
     sheet_id = id_match.group(1)
+
+    # 提取网址中的 gid，只精准导出当前选中的这一个分页（速度极快，仅需1-2秒）
+    gid_match = re.search(r'gid=(\d+)', custom_url)
+    gid = gid_match.group(1) if gid_match else "0"
+    csv_url = "https://docs." + "google" + ".com/spreadsheets/d/" + f"{sheet_id}/export?format=csv&gid={gid}"
     
-    # 正确拼接谷歌导出网址
-    xlsx_url = "https://docs." + "google" + ".com/spreadsheets/d/" + f"{sheet_id}/export?format=xlsx"
-    all_sheets = pd.read_excel(xlsx_url, sheet_name=None, header=None)
+    raw_df = pd.read_csv(csv_url, header=None)
+    rows_list = raw_df.values.tolist()
 
     records = []
-    for sheet_name, raw_df in all_sheets.items():
-        rows_list = raw_df.values.tolist()
-        for row_idx, row in enumerate(rows_list):
-            if len(row) < 15:
-                continue
-            try:
-                rec_date = pd.to_datetime(str(row[0]).strip()).strftime('%Y-%m-%d')
-            except:
-                continue
+    for row_idx, row in enumerate(rows_list):
+        if len(row) < 15:
+            continue
+        try:
+            rec_date = pd.to_datetime(str(row[0]).strip()).strftime('%Y-%m-%d')
+        except:
+            continue
 
-            def c_int(i):
-                if i >= len(row): return 0
-                v = str(row[i]).strip().replace(',', '')
-                try: return int(float(v)) if v and v not in ["nan", "None"] else 0
-                except: return 0
+        def c_int(i):
+            if i >= len(row): return 0
+            v = str(row[i]).strip().replace(',', '')
+            try: return int(float(v)) if v and v not in ["nan", "None"] else 0
+            except: return 0
 
-            def c_flt(i):
-                if i >= len(row): return 0.0
-                v = str(row[i]).strip().replace(',', '')
-                try: return float(v) if v and v not in ["nan", "None"] else 0.0
-                except: return 0.0
+        def c_flt(i):
+            if i >= len(row): return 0.0
+            v = str(row[i]).strip().replace(',', '')
+            try: return float(v) if v and v not in ["nan", "None"] else 0.0
+            except: return 0.0
 
-            def c_str(i, d=""):
-                if i >= len(row): return d
-                val = str(row[i]).strip()
-                return d if val in ["nan", "None", ""] else val
+        def c_str(i, d=""):
+            if i >= len(row): return d
+            val = str(row[i]).strip()
+            return d if val in ["nan", "None", ""] else val
 
-            row_uid = f"{rec_date}_{sheet_name}_row_{row_idx}"
-            records.append({
-                "record_date": rec_date, "return_date": rec_date, "op_id": row_uid,
-                "card_key": c_str(8), "channel": c_str(9, "未知渠道"),
-                "operator_name": c_str(10, "未知打手"), "method": c_str(11, "未知姿势"),
-                "fans": c_int(12), "downloads": c_int(13), "first_pay": c_int(14),
-                "second_pay": c_int(15), "third_pay": c_int(17), "fourth_pay": c_int(18),
-                "fifth_pay": c_int(19), "sixth_pay": c_int(20), "customer_loss": c_flt(21)
-            })
+        row_uid = f"{rec_date}_gid{gid}_row_{row_idx}"
+        records.append({
+            "record_date": rec_date, "return_date": rec_date, "op_id": row_uid,
+            "card_key": c_str(8), "channel": c_str(9, "未知渠道"),
+            "operator_name": c_str(10, "未知打手"), "method": c_str(11, "未知姿势"),
+            "fans": c_int(12), "downloads": c_int(13), "first_pay": c_int(14),
+            "second_pay": c_int(15), "third_pay": c_int(17), "fourth_pay": c_int(18),
+            "fifth_pay": c_int(19), "sixth_pay": c_int(20), "customer_loss": c_flt(21)
+        })
 
     if records:
         for i in range(0, len(records), 500):
