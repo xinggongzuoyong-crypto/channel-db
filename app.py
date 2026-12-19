@@ -221,6 +221,6 @@ else:
                             reply = res.choices[0].message.content
                             st.write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
-                          except Exception as e:
+                        except Exception as e:
                             st.error(f"AI 接口调用出错：{e}")
 
