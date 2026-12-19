@@ -197,17 +197,19 @@ function(params) {
 """)
 
 def render_native_fast_table(target_df, max_rows=300):
-    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows)
-    
-    if not display_df.empty and "进粉" in display_df.columns:
-        t_fans = int(display_df["进粉"].sum())
-        t_dl = int(display_df["下载"].sum())
-        t_p1 = int(display_df["首充"].sum())
-        t_p3 = int(display_df["三充"].sum())
-        t_loss = round(float(display_df["客损"].sum()), 1)
-        t_cost = int(display_df["资源费"].sum()) if "资源费" in display_df.columns else 0
+    # 1. 先用完整的 target_df 计算全部筛选数据的真实总和（不受前300条显示限制）
+    if not target_df.empty and "进粉" in target_df.columns:
+        t_fans = int(target_df["进粉"].sum())
+        t_dl = int(target_df["下载"].sum())
+        t_p1 = int(target_df["首充"].sum())
+        t_p3 = int(target_df["三充"].sum())
+        t_loss = round(float(target_df["客损"].sum()), 1)
+        t_cost = int(target_df["资源费"].sum()) if "资源费" in target_df.columns else 0
         t_mult = round(t_loss / t_cost, 1) if t_cost > 0 else 0.0
-        st.caption(f"📊 **当前列表共 {len(target_df)} 条**（展示前 {len(display_df)} 条）｜ 合计进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}** ｜ 三充：**{t_p3}** ｜ 总客损：**{t_loss}** ｜ 资源费：**{t_cost}** ｜ 综合倍数：**{t_mult}**")
+        st.caption(f"📊 **当前筛选共 {len(target_df)} 条**（表格展示前 {min(len(target_df), max_rows)} 条）｜ 全部合计进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}** ｜ 三充：**{t_p3}** ｜ 总客损：**{t_loss}** ｜ 资源费：**{t_cost}** ｜ 综合倍数：**{t_mult}**")
+
+    # 2. 再截取前 max_rows 条渲染表格
+    display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows)
 
     gb = GridOptionsBuilder.from_dataframe(display_df)
     gb.configure_default_column(resizable=True, sortable=True, filter=False, suppressMenu=True, minWidth=30, flex=0.55)
