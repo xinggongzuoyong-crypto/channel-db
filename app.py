@@ -90,7 +90,8 @@ def process_and_upload(rows_list):
             "operator_name": c_str(10, "未知打手"), "method": c_str(11, "未知姿势"),
             "fans": c_int(12), "downloads": c_int(13), "first_pay": c_int(14),
             "second_pay": c_int(15), "third_pay": c_int(17), "fourth_pay": c_int(18),
-            "fifth_pay": c_int(19), "sixth_pay": c_int(20), "customer_loss": c_flt(21)
+            "fifth_pay": c_int(19), "sixth_pay": c_int(20), "customer_loss": c_flt(21),
+            "big_first_pay": 0, "big_third_pay": 0
         })
     return records
 
@@ -175,12 +176,14 @@ def get_saved_fan_price():
 def build_base_summaries(_df):
     _df = _df.copy()
     _df['record_date'] = pd.to_datetime(_df['record_date'])
-    if 'fans' not in _df.columns:
-        _df['fans'] = 0
+    for col in ['fans', 'big_first_pay', 'big_third_pay']:
+        if col not in _df.columns:
+            _df[col] = 0
     _df['当天日期'] = _df['record_date'].dt.strftime('%Y-%m-%d')
     daily_base = _df.groupby(['当天日期', 'channel', 'operator_name', 'method'], as_index=False).agg(
         进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
-        一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
+        大首充=('big_first_pay', 'sum'), 一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'),
+        大三充=('big_third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
         五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
     )
     return _df, daily_base
@@ -197,20 +200,24 @@ function(params) {
 """)
 
 def render_native_fast_table(target_df, max_rows=300):
-    # 1. 先用完整的 target_df 计算全部筛选数据的真实总和（不受前300条显示限制）
     if not target_df.empty and "进粉" in target_df.columns:
         t_fans = int(target_df["进粉"].sum())
         t_dl = int(target_df["下载"].sum())
         t_p1 = int(target_df["首充"].sum())
+        t_bp1 = int(target_df["大首充"].sum()) if "大首充" in target_df.columns else 0
         t_p3 = int(target_df["三充"].sum())
+        t_bp3 = int(target_df["大三充"].sum()) if "大三充" in target_df.columns else 0
         t_loss = round(float(target_df["客损"].sum()), 1)
         t_cost = int(target_df["资源费"].sum()) if "资源费" in target_df.columns else 0
         t_mult = round(t_loss / t_cost, 1) if t_cost > 0 else 0.0
-        st.caption(f"📊 **当前筛选共 {len(target_df)} 条**（表格展示前 {min(len(target_df), max_rows)} 条）｜ 全部合计进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ 首充：**{t_p1}** ｜ 三充：**{t_p3}** ｜ 总客损：**{t_loss}** ｜ 资源费：**{t_cost}** ｜ 综合倍数：**{t_mult}**")
+        bp1_pct = round(t_bp1 / t_p1 * 100, 1) if t_p1 > 0 else 0.0
+        bp3_pct = round(t_bp3 / t_p3 * 100, 1) if t_p3 > 0 else 0.0
+        st.caption(
+            f"📊 **共 {len(target_df)} 条**（展示前 {min(len(target_df), max_rows)} 条）｜ 进粉：**{t_fans}** ｜ 下载：**{t_dl}** ｜ "
+            f"首充：**{t_p1}**（大首充 **{t_bp1}** / **{bp1_pct}%**）｜ 三充：**{t_p3}**（大三充 **{t_bp3}** / **{bp3_pct}%**）｜ 总客损：**{t_loss}** ｜ 综合倍数：**{t_mult}**"
+        )
 
-    # 2. 再截取前 max_rows 条渲染表格
     display_df = target_df.rename(columns={"channel": "渠道", "operator_name": "打手", "method": "姿势"}).head(max_rows)
-
     gb = GridOptionsBuilder.from_dataframe(display_df)
     gb.configure_default_column(resizable=True, sortable=True, filter=False, suppressMenu=True, minWidth=30, flex=0.55)
     for col in display_df.columns:
@@ -224,7 +231,7 @@ def render_native_fast_table(target_df, max_rows=300):
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=66, flex=0.9)
         elif col in ["预估资源倍数", "倍数"]:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=48, flex=0.75, cellStyle=ratio_cell_style)
-        elif col in ["客损", "总客损", "粉量", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "三单客损"]:
+        elif col in ["客损", "总客损", "粉量", "资源费", "预计三单成本", "下载率(%)", "首充率(%)", "大首充占比(%)", "大三充占比(%)", "三单客损"]:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=44, flex=0.72)
         else:
             gb.configure_column(col, filter=False, suppressMenu=True, minWidth=30, flex=0.52)
@@ -277,6 +284,8 @@ else:
         agg = agg.copy()
         agg['下载率(%)'] = (agg['下载'] / agg['进粉'].replace(0, pd.NA) * 100).fillna(0).round(2)
         agg['首充率(%)'] = (agg['首充'] / agg['下载'].replace(0, pd.NA) * 100).fillna(0).round(2)
+        agg['大首充占比(%)'] = (agg['大首充'] / agg['首充'].replace(0, pd.NA) * 100).fillna(0).round(1)
+        agg['大三充占比(%)'] = (agg['大三充'] / agg['三充'].replace(0, pd.NA) * 100).fillna(0).round(1)
         agg['三单客损'] = (agg['客损'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
         agg['资源费'] = (agg['进粉'] * fan_price).round(0).astype(int)
         agg['预计三单成本'] = (agg['资源费'] / agg['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
@@ -286,7 +295,8 @@ else:
     def calc_summary(group_cols):
         agg = df_filtered.groupby(group_cols, as_index=False).agg(
             进粉=('fans', 'sum'), 下载=('downloads', 'sum'), 首充=('first_pay', 'sum'),
-            一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
+            大首充=('big_first_pay', 'sum'), 一单=('second_pay', 'sum'), 三充=('third_pay', 'sum'),
+            大三充=('big_third_pay', 'sum'), 四充=('fourth_pay', 'sum'),
             五充=('fifth_pay', 'sum'), 六充=('sixth_pay', 'sum'), 客损=('customer_loss', 'sum')
         )
         return add_ratios(agg)
@@ -422,14 +432,14 @@ else:
                             m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
                             client = OpenAI(api_key=ai_api_key, base_url=b_url)
 
-                            daily_tot = daily_summary.groupby('当天日期', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 一单=('一单','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('当天日期', ascending=False)
+                            daily_tot = daily_summary.groupby('当天日期', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 一单=('一单','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('当天日期', ascending=False)
                             daily_tot['三单客损'] = (daily_tot['客损'] / daily_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
                             daily_tot['倍数'] = (daily_tot['客损'] / daily_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
 
-                            all_ch_tot = daily_summary.groupby('channel', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
+                            all_ch_tot = daily_summary.groupby('channel', as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
                             all_ch_tot['倍数'] = (all_ch_tot['客损'] / all_ch_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
 
-                            all_op_tot = daily_summary.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 三充=('三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
+                            all_op_tot = daily_summary.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(进粉=('进粉','sum'), 下载=('下载','sum'), 首充=('首充','sum'), 大首充=('大首充','sum'), 三充=('三充','sum'), 大三充=('大三充','sum'), 客损=('客损','sum'), 资源费=('资源费','sum')).sort_values('客损', ascending=False)
                             all_op_tot['三单客损'] = (all_op_tot['客损'] / all_op_tot['三充'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
                             all_op_tot['倍数'] = (all_op_tot['客损'] / all_op_tot['资源费'].replace(0, pd.NA)).fillna(0).round(1)
 
@@ -443,10 +453,10 @@ else:
                             if matched_rows:
                                 drill_df = pd.concat(matched_rows).drop_duplicates().head(250)
                                 if not drill_df.empty:
-                                    drill_text = f"\n【针对提问提取的原始每日明细】：\n{drill_df[['当天日期','channel','operator_name','method','进粉','下载','首充','一单','三充','客损','资源费','三单客损','预估资源倍数']].to_csv(index=False)}"
+                                    drill_text = f"\n【针对提问提取的原始每日明细】：\n{drill_df[['当天日期','channel','operator_name','method','进粉','下载','首充','大首充','大首充占比(%)','三充','大三充','大三充占比(%)','客损','资源费','三单客损','预估资源倍数']].to_csv(index=False)}"
 
                             mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
-                            sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
+                            sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)，大首充/大三充指年龄大于23岁(24岁及以上)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
                             ctx = f"粉单价：{fan_price} | 最新日期：{latest_date.strftime('%Y-%m-%d')}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
 
                             res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
