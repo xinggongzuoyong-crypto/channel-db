@@ -332,172 +332,155 @@ else:
     with tab4: render_tab4()
 
     # 右下角官网级悬浮 AI 客服小窗口（每个人会话完全独立隔离）
-    st.markdown("""
-    <style>
-        .ai-float-marker + div[data-testid="stPopover"] {
-            position: fixed !important;
-            bottom: 48px !important;
-            right: 24px !important;
-            z-index: 99999 !important;
-            width: auto !important;
-        }
-        .ai-float-marker + div[data-testid="stPopover"] button {
-            background: linear-gradient(135deg, #1f77b4, #0d47a1) !important;
-            color: white !important;
-            border: none !important;
-            border-radius: 50px !important;
-            padding: 10px 22px !important;
-            box-shadow: 0 4px 16px rgba(31, 119, 180, 0.45) !important;
-            font-weight: bold !important;
-        }
-        div[data-testid="stPopoverBody"] {
-            width: 390px !important;
-            max-width: 90vw !important;
-            border-radius: 12px !important;
-            box-shadow: 0 8px 30px rgba(0,0,0,0.2) !important;
-        }
-    </style>
-    <div class="ai-float-marker"></div>
-    """, unsafe_allow_html=True)
-
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
         return res.data if res.data else []
 
+    if "ai_win_open" not in st.session_state:
+        st.session_state.ai_win_open = True
+
     @st.fragment
     def render_floating_ai_widget():
-        with st.popover("💬 AI 客服"):
-
-            memories = get_ai_memories()
-
-
-            h_col1, h_col2 = st.columns([6.5, 3.5])
-            with h_col1:
-                st.markdown("**🤖 智能助手** *(按住此处可拖动 · 右下角可缩放)*")
-            with h_col2:
-                if st.button("清空聊天", key="clear_chat_btn", use_container_width=True):
-                    st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！我已加载团队共同训练的 {len(memories)} 条业务经验，请随时提问。"}]
-                    st.rerun()
-
-            with st.expander(f"🧠 查看/管理已学习的团队经验 ({len(memories)}条)", expanded=False):
-                new_rule = st.text_input("直接输入新业务经验让 AI 永久记住：", placeholder="例如：三单客损超过4500必须预警停量", key="teach_ai_input")
-                if st.button("➕ 永久灌输此经验", use_container_width=True):
-                    if new_rule.strip():
-                        supabase.table("ai_memory").insert({"rule_text": new_rule.strip()}).execute()
-                        get_ai_memories.clear()
-                        st.success("已永久记住！所有员工均可共享此经验。")
+        memories = get_ai_memories()
+        if not st.session_state.ai_win_open:
+            st.markdown('<div class="ai-min-btn"></div>', unsafe_allow_html=True)
+            if st.button("💬 展开 AI 客服", key="open_ai_btn", type="primary"):
+                st.session_state.ai_win_open = True
+                st.rerun()
+        else:
+            st.markdown('<div class="ai-win-anchor"></div>', unsafe_allow_html=True)
+            with st.container(border=True):
+                h1, h2, h3 = st.columns([5.8, 2.2, 2.0])
+                with h1:
+                    st.markdown("**🤖 智能助手** *(可拖动/缩放)*")
+                with h2:
+                    if st.button("清空", key="clear_chat_btn", use_container_width=True):
+                        st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！已加载 {len(memories)} 条团队经验。"}]
                         st.rerun()
-                if memories:
-                    for m in memories:
-                        mc1, mc2 = st.columns([8.5, 1.5])
-                        mc1.caption(f"• {m['rule_text']}")
-                        if mc2.button("×", key=f"del_mem_{m['id']}"):
-                            supabase.table("ai_memory").delete().eq("id", m["id"]).execute()
+                with h3:
+                    if st.button("➖ 缩小", key="min_ai_btn", use_container_width=True):
+                        st.session_state.ai_win_open = False
+                        st.rerun()
+
+                with st.expander(f"🧠 团队经验库 ({len(memories)}条)", expanded=False):
+                    new_rule = st.text_input("输入新经验让 AI 永久记住：", placeholder="例如：三单客损超4500预警停量", key="teach_ai_input")
+                    if st.button("➕ 永久记住此经验", use_container_width=True):
+                        if new_rule.strip():
+                            supabase.table("ai_memory").insert({"rule_text": new_rule.strip()}).execute()
                             get_ai_memories.clear()
                             st.rerun()
+                    if memories:
+                        for m in memories:
+                            mc1, mc2 = st.columns([8.5, 1.5])
+                            mc1.caption(f"• {m['rule_text']}")
+                            if mc2.button("×", key=f"del_mem_{m['id']}"):
+                                supabase.table("ai_memory").delete().eq("id", m["id"]).execute()
+                                get_ai_memories.clear()
+                                st.rerun()
 
-            if "messages" not in st.session_state:
-                st.session_state.messages = [{"role": "assistant", "content": f"你好！我已加载团队共同灌输的 **{len(memories)}** 条业务经验（当前粉单价：**{fan_price}**）。你可以直接问我数据，或在对话框输入“**记住：xxx**”教我新知识！"}]
+                if "messages" not in st.session_state:
+                    st.session_state.messages = [{"role": "assistant", "content": f"你好！已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。点表格任意处我都不会消失，只有点右上角【➖ 缩小】才会收起！"}]
 
-            chat_box = st.container(height=320)
-            for msg in st.session_state.messages:
-                chat_box.chat_message(msg["role"]).write(msg["content"])
+                chat_box = st.container(height=280)
+                for msg in st.session_state.messages:
+                    chat_box.chat_message(msg["role"]).write(msg["content"])
 
-            if prompt := st.chat_input("提问分析，或输入【记住：...】教我新经验", key="float_ai_input"):
-                st.session_state.messages.append({"role": "user", "content": prompt})
-                chat_box.chat_message("user").write(prompt)
+                if prompt := st.chat_input("提问分析，或输入【记住：...】教我", key="float_ai_input"):
+                    st.session_state.messages.append({"role": "user", "content": prompt})
+                    chat_box.chat_message("user").write(prompt)
 
-                if prompt.strip().startswith(("记住", "学习", "规则")):
-                    clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
-                    if clean_rule:
-                        supabase.table("ai_memory").insert({"rule_text": clean_rule}).execute()
-                        get_ai_memories.clear()
-                        reply = f"✅ **已永久学习并同步给全团队！**\n我已将这条业务经验存入云端大脑：**“{clean_rule}”**。以后所有员工向我提问时，我都会严格结合这条经验来分析！"
-                        chat_box.chat_message("assistant").write(reply)
-                        st.session_state.messages.append({"role": "assistant", "content": reply})
-                        st.rerun()
-
-                with chat_box.chat_message("assistant"):
-                    with st.spinner("结合团队经验深度分析中..."):
-                        try:
-                            b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
-                            m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
-                            client = OpenAI(api_key=ai_api_key, base_url=b_url)
-
-                            df_today = df[df['record_date'] == latest_date]
-                            df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
-                            df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
-                            s_today = f"日期:{latest_date.strftime('%Y-%m-%d')}, 进粉:{int(df_today['fans'].sum())}, 客损:{round(float(df_today['customer_loss'].sum()),1)}, 资源费:{int(df_today['fans'].sum()*fan_price)}"
-                            s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
-                            s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
-                            s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
-
-                            mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
-                            sys_instruction = f"你是专业渠道投放数据分析师。基础公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验与判断标准（请严格遵守并优先运用）】：\n{mem_text}"
-                            
-                            ctx = f"粉单价：{fan_price}\n【大盘总计】：今天/最新({s_today}) | 近3天({s_3d}) | 近7天({s_7d}) | 全部({s_all})\n【今日({latest_date.strftime('%Y-%m-%d')})各渠道明细】：\n{daily_summary[daily_summary['当天日期']==latest_date.strftime('%Y-%m-%d')][['channel','operator_name','method','进粉','三充','客损','资源费','三单客损','预估资源倍数']].head(30).to_csv(index=False)}\n【当前选中周期({period})全部渠道明细】：\n{channel_summary.to_csv(index=False)}"
-                            res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
-                            reply = res.choices[0].message.content
-                            st.write(reply)
+                    if prompt.strip().startswith(("记住", "学习", "规则")):
+                        clean_rule = prompt.strip().lstrip("记住学习规则：: ").strip()
+                        if clean_rule:
+                            supabase.table("ai_memory").insert({"rule_text": clean_rule}).execute()
+                            get_ai_memories.clear()
+                            reply = f"✅ **已永久学习并同步给全团队！**\n经验：**“{clean_rule}”**"
+                            chat_box.chat_message("assistant").write(reply)
                             st.session_state.messages.append({"role": "assistant", "content": reply})
-                        except Exception as e:
-                            st.error(f"调用出错：{e}")
+                            st.rerun()
+
+                    with chat_box.chat_message("assistant"):
+                        with st.spinner("分析中..."):
+                            try:
+                                b_url = ("https://openrouter." + "ai/api/v1") if "OpenRouter" in ai_provider else (("https://api." + "groq" + ".com/openai/v1") if "Groq" in ai_provider else ("https://api." + "deepseek" + ".com"))
+                                m_name = "deepseek/deepseek-chat" if "OpenRouter" in ai_provider else ("openai/gpt-oss-120b" if "Groq" in ai_provider else "deepseek-chat")
+                                client = OpenAI(api_key=ai_api_key, base_url=b_url)
+
+                                df_today = df[df['record_date'] == latest_date]
+                                df_3d = df[df['record_date'] >= (latest_date - timedelta(days=2))]
+                                df_7d = df[df['record_date'] >= (latest_date - timedelta(days=6))]
+                                s_today = f"日期:{latest_date.strftime('%Y-%m-%d')}, 进粉:{int(df_today['fans'].sum())}, 客损:{round(float(df_today['customer_loss'].sum()),1)}, 资源费:{int(df_today['fans'].sum()*fan_price)}"
+                                s_all = f"进粉:{int(df['fans'].sum())}, 客损:{round(float(df['customer_loss'].sum()),1)}, 资源费:{int(df['fans'].sum()*fan_price)}"
+                                s_3d = f"进粉:{int(df_3d['fans'].sum())}, 客损:{round(float(df_3d['customer_loss'].sum()),1)}, 资源费:{int(df_3d['fans'].sum()*fan_price)}"
+                                s_7d = f"进粉:{int(df_7d['fans'].sum())}, 客损:{round(float(df_7d['customer_loss'].sum()),1)}, 资源费:{int(df_7d['fans'].sum()*fan_price)}"
+
+                                mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
+                                sys_instruction = f"你是专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
+                                ctx = f"粉单价：{fan_price}\n【大盘总计】：今天({s_today}) | 近3天({s_3d}) | 近7天({s_7d}) | 全部({s_all})\n【今日({latest_date.strftime('%Y-%m-%d')})明细】：\n{daily_summary[daily_summary['当天日期']==latest_date.strftime('%Y-%m-%d')][['channel','operator_name','method','进粉','三充','客损','资源费','三单客损','预估资源倍数']].head(30).to_csv(index=False)}\n【当前周期({period})渠道明细】：\n{channel_summary.to_csv(index=False)}"
+                                res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
+                                reply = res.choices[0].message.content
+                                st.write(reply)
+                                st.session_state.messages.append({"role": "assistant", "content": reply})
+                            except Exception as e:
+                                st.error(f"调用出错：{e}")
 
     render_floating_ai_widget()
 
-    # 注入前端脚本：让 AI 聊天弹窗支持【全网页随意拖拽移动】+【右下角随意拉大缩小】
     st.components.v1.html("""
     <script>
     (function() {
         const doc = window.parent.document;
         setInterval(() => {
-            const popBody = doc.querySelector('div[data-testid="stPopoverBody"]');
-            if (!popBody || popBody.dataset.draggableReady) return;
-            popBody.dataset.draggableReady = "true";
-
-            // 1. 开启右下角自由缩放（resize: both）
-            popBody.style.resize = "both";
-            popBody.style.overflow = "auto";
-            popBody.style.minWidth = "320px";
-            popBody.style.minHeight = "360px";
-            popBody.style.maxWidth = "95vw";
-            popBody.style.maxHeight = "90vh";
-
-            // 2. 顶部区域支持鼠标按住全屏任意拖拽
-            const headerArea = popBody.firstElementChild;
-            if (headerArea) {
-                headerArea.style.cursor = "move";
-                headerArea.title = "按住此处可全屏随意拖动窗口";
-                let isDragging = false, startX, startY, origLeft, origTop;
-
-                headerArea.addEventListener("mousedown", (e) => {
-                    if (e.target.tagName === "BUTTON" || e.target.tagName === "INPUT") return;
-                    isDragging = true;
-                    const rect = popBody.getBoundingClientRect();
-                    popBody.style.transform = "none";
-                    popBody.style.left = rect.left + "px";
-                    popBody.style.top = rect.top + "px";
-                    popBody.style.right = "auto";
-                    popBody.style.bottom = "auto";
-                    startX = e.clientX;
-                    startY = e.clientY;
-                    origLeft = rect.left;
-                    origTop = rect.top;
-                    e.preventDefault();
-                });
-
-                doc.addEventListener("mousemove", (e) => {
-                    if (!isDragging) return;
-                    popBody.style.left = (origLeft + e.clientX - startX) + "px";
-                    popBody.style.top = (origTop + e.clientY - startY) + "px";
-                });
-
-                doc.addEventListener("mouseup", () => {
-                    isDragging = false;
-                });
+            // 最小化按钮悬浮右下角
+            const minMarker = doc.querySelector('.ai-min-btn');
+            if (minMarker) {
+                const btnWrap = minMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
+                if (btnWrap && !btnWrap.dataset.styled) {
+                    btnWrap.dataset.styled = "true";
+                    Object.assign(btnWrap.style, {
+                        position: "fixed", bottom: "48px", right: "24px", zIndex: "99999", width: "auto"
+                    });
+                }
             }
-        }, 400);
+            // 常驻悬浮聊天窗口：默认固定右下角，按顶部可全屏拖动，按右下角可自由拉大缩小
+            const winMarker = doc.querySelector('.ai-win-anchor');
+            if (winMarker) {
+                const winBox = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
+                if (winBox && !winBox.dataset.floatReady) {
+                    winBox.dataset.floatReady = "true";
+                    Object.assign(winBox.style, {
+                        position: "fixed", bottom: "48px", right: "24px", zIndex: "99999",
+                        width: "400px", minWidth: "310px", minHeight: "360px", maxWidth: "95vw", maxHeight: "90vh",
+                        backgroundColor: "#ffffff", borderRadius: "12px",
+                        boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
+                        resize: "both", overflow: "auto"
+                    });
+                    const headerBar = winBox.querySelector('div[data-testid="stHorizontalBlock"]');
+                    if (headerBar) {
+                        headerBar.style.cursor = "move";
+                        let dragging = false, sx, sy, ol, ot;
+                        headerBar.addEventListener("mousedown", (e) => {
+                            if (e.target.closest("button")) return;
+                            dragging = true;
+                            const r = winBox.getBoundingClientRect();
+                            winBox.style.left = r.left + "px";
+                            winBox.style.top = r.top + "px";
+                            winBox.style.right = "auto";
+                            winBox.style.bottom = "auto";
+                            sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top;
+                            e.preventDefault();
+                        });
+                        doc.addEventListener("mousemove", (e) => {
+                            if (!dragging) return;
+                            winBox.style.left = (ol + e.clientX - sx) + "px";
+                            winBox.style.top = (ot + e.clientY - sy) + "px";
+                        });
+                        doc.addEventListener("mouseup", () => { dragging = false; });
+                    }
+                }
+            }
+        }, 300);
     })();
     </script>
     """, height=0, width=0)
