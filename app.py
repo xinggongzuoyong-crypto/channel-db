@@ -279,7 +279,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
     <html>
     <head>
     <style>
-        body {{ margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; user-select: none; }}
+        body {{ margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
         .wrap {{ border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; background: #fff; }}
         .tbl-scroll {{ max-height: {exact_height - 34}px; overflow: auto; }}
         table {{ width: auto; min-width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: center; }}
@@ -291,10 +291,12 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
         .status-bar {{ height: 32px; background: #f1f5f9; border-top: 1px solid #cbd5e1; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: #334155; }}
         .status-bar b {{ color: #0f172a; font-size: 13.5px; }}
         .sum-highlight {{ color: #15803d !important; font-size: 14.5px !important; }}
+        .cp-btn {{ background: #2563eb; color: #fff; border: none; border-radius: 4px; padding: 3px 10px; font-size: 12px; cursor: pointer; font-weight: 500; }}
+        .cp-btn:hover {{ background: #1d4ed8; }}
     </style>
     </head>
     <body>
-    <div class="wrap">
+    <div class="wrap" tabindex="0" id="wrapBox">
         <div class="tbl-scroll">
             <table id="grid">
                 <thead><tr>{ths}</tr></thead>
@@ -302,16 +304,67 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             </table>
         </div>
         <div class="status-bar" id="sbar">
-            <span>💡 按住鼠标左键在数字格子上直接拖选，此处自动计算<b>总和、平均、计数</b>（点击表头可排序）</span>
-            <span>共 {len(display_df)} 行</span>
+            <span>💡 鼠标拖选格子自动算<b>总和/平均/计数</b>，按 <b>Ctrl+C</b> 可直接复制到 Excel</span>
+            <div>
+                <button class="cp-btn" onclick="copyAllTable()">📋 复制整表</button>
+                <span style="margin-left:8px;">共 {len(display_df)} 行</span>
+            </div>
         </div>
     </div>
     <script>
         const tbl = document.getElementById('grid');
         const sbar = document.getElementById('sbar');
-        let isDown = false, startCell = null;
+        let isDown = false, startCell = null, selBounds = null;
         function getCoords(td) {{ return {{ r: td.parentElement.rowIndex, c: td.cellIndex }}; }}
         function clearSel() {{ tbl.querySelectorAll('td.sel').forEach(el => el.classList.remove('sel')); }}
+
+        function getSelectedTSV() {{
+            if (!selBounds) return "";
+            let lines = [];
+            for (let r = selBounds.rMin; r <= selBounds.rMax; r++) {{
+                const row = tbl.rows[r];
+                if (!row) continue;
+                let vals = [];
+                for (let c = selBounds.cMin; c <= selBounds.cMax; c++) {{
+                    if (row.cells[c]) vals.push(row.cells[c].innerText.trim());
+                }}
+                lines.push(vals.join("\\t"));
+            }}
+            return lines.join("\\n");
+        }}
+
+        function execCopyText(text, tipMsg) {{
+            if (!text) return;
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            if (tipMsg) {{
+                const old = sbar.innerHTML;
+                sbar.innerHTML = `<span style="color:#15803d; font-weight:bold;">✅ ${{tipMsg}}</span>`;
+                setTimeout(() => {{ sbar.innerHTML = old; }}, 1500);
+            }}
+        }}
+
+        function copyAllTable() {{
+            let lines = [];
+            for (let r = 0; r < tbl.rows.length; r++) {{
+                let vals = [];
+                for (let c = 0; c < tbl.rows[r].cells.length; c++) {{
+                    vals.push(tbl.rows[r].cells[c].innerText.trim());
+                }}
+                lines.push(vals.join("\\t"));
+            }}
+            execCopyText(lines.join("\\n"), "已复制整张表格（含表头），可直接粘贴到 Excel！");
+        }}
+
+        function copySelNow() {{
+            const tsv = getSelectedTSV();
+            if (tsv) execCopyText(tsv, "已复制选中区域，可直接粘贴到 Excel！");
+        }}
+
         function updateSum() {{
             const sels = Array.from(tbl.querySelectorAll('td.sel'));
             let nums = [];
@@ -321,18 +374,21 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
                     if (!isNaN(v)) nums.push(v);
                 }}
             }});
+            const rightHtml = `<div><button class="cp-btn" onclick="copySelNow()">📋 复制选中</button> <button class="cp-btn" style="background:#475569;" onclick="copyAllTable()">复制整表</button></div>`;
             if (nums.length > 0) {{
                 const sum = nums.reduce((a, b) => a + b, 0);
                 const avg = sum / nums.length;
-                sbar.innerHTML = `<span>📊 选区实时汇总 ｜ 计数：<b>${{nums.length}}</b> ｜ 总和：<b class="sum-highlight">${{Number(sum.toFixed(2))}}</b> ｜ 平均：<b>${{Number(avg.toFixed(2))}}</b></span><span>按住鼠标拖动可随时重新框选</span>`;
+                sbar.innerHTML = `<span>📊 选区汇总 ｜ 计数：<b>${{nums.length}}</b> ｜ 总和：<b class="sum-highlight">${{Number(sum.toFixed(2))}}</b> ｜ 平均：<b>${{Number(avg.toFixed(2))}}</b></span>${{rightHtml}}`;
             }} else if (sels.length > 0) {{
-                sbar.innerHTML = `<span>已选中 ${{sels.length}} 个文本格</span><span>共 {len(display_df)} 行</span>`;
+                sbar.innerHTML = `<span>已选中 ${{sels.length}} 个单元格（按 Ctrl+C 复制）</span>${{rightHtml}}`;
             }}
         }}
+
         function selectRange(c1, c2) {{
             clearSel();
             const rMin = Math.min(c1.r, c2.r), rMax = Math.max(c1.r, c2.r);
             const cMin = Math.min(c1.c, c2.c), cMax = Math.max(c1.c, c2.c);
+            selBounds = {{ rMin, rMax, cMin, cMax }};
             for (let r = rMin; r <= rMax; r++) {{
                 const row = tbl.rows[r];
                 if (!row) continue;
@@ -342,9 +398,12 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             }}
             updateSum();
         }}
+
         tbl.addEventListener('mousedown', (e) => {{
             const td = e.target.closest('td');
             if (!td) return;
+            e.preventDefault();
+            document.getElementById('wrapBox').focus();
             isDown = true; startCell = getCoords(td);
             selectRange(startCell, startCell);
         }});
@@ -355,6 +414,17 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main"):
             selectRange(startCell, getCoords(td));
         }});
         document.addEventListener('mouseup', () => {{ isDown = false; }});
+
+        document.addEventListener('keydown', (e) => {{
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {{
+                const tsv = getSelectedTSV();
+                if (tsv) {{
+                    e.preventDefault();
+                    execCopyText(tsv, "已复制选中单元格，可直接粘贴到 Excel！");
+                }}
+            }}
+        }});
+
         let sortDir = {{}};
         function sortTbl(colIdx) {{
             const tbody = tbl.tBodies[0];
