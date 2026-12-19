@@ -842,8 +842,8 @@ else:
 
                                 mem_text = "\n".join([f"{idx+1}. {m['rule_text']}" for idx, m in enumerate(memories)]) if memories else "暂无额外经验"
                                 sys_instruction = f"你是拥有全库数据权限的专业渠道投放数据分析师。公式：资源费=进粉*粉单价，预估资源倍数=客损/资源费(1位小数)，三单客损=客损/三充(取整)，大首充/大三充指年龄大于23岁(24岁及以上)。\n【全团队共同灌输的核心业务经验】：\n{mem_text}"
-                                ctx = f"粉单价：{fan_price} | 当前北京时间：{bj_clock_str}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n
                                 ctx = f"粉单价：{fan_price} | 当前北京时间：{bj_clock_str}\n【全库每日大盘汇总】：\n{daily_tot.to_csv(index=False)}\n【全库渠道汇总】：\n{all_ch_tot.to_csv(index=False)}\n【全库打手姿势前150】：\n{all_op_tot.head(150).to_csv(index=False)}{drill_text}"
+
 
                                 res = client.chat.completions.create(model=m_name, messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": f"{ctx}\n\n问题：{prompt}"}])
                                 reply = res.choices[0].message.content
