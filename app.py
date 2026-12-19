@@ -247,7 +247,7 @@ def render_native_fast_table(target_df, max_rows=300):
         display_df, gridOptions=gb.build(), height=exact_height, fit_columns_on_grid_load=True,
         update_on=[], allow_unsafe_jscode=True, enable_enterprise_modules=True,
         custom_css={".ag-header-cell-menu-button, .ag-header-icon.ag-header-cell-menu-button": {"display": "none !important"}},
-        key=f"ag_{hash(tuple(display_df.columns))}_{len(display_df)}"
+        key=f"ag_{id(target_df)}_{len(display_df)}"
     )
 if df.empty:
     st.info("👋 暂无数据！请点击右上角【⚙️ 谷歌表格同步设置】粘贴表格链接并同步，或在左侧上传本地 Excel。")
@@ -473,8 +473,13 @@ else:
                     fontSize: '14px', cursor: 'pointer', display: 'none'
                 });
                 doc.body.appendChild(openPill);
-                openPill.onclick = () => { const b = doc.querySelector('.ai-floating-box'); if (b) b.style.display = 'block'; openPill.style.display = 'none'; };
+                openPill.onclick = () => {
+                    const box = doc.querySelector('.ai-floating-box');
+                    if (box) box.style.display = 'block';
+                    openPill.style.display = 'none';
+                };
             }
+
             const winMarker = doc.querySelector('.ai-win-anchor');
             if (winMarker) {
                 const winBox = winMarker.closest('div[data-testid="stElementContainer"]').nextElementSibling;
@@ -488,31 +493,42 @@ else:
                         borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.22)",
                         overflow: "hidden", paddingTop: "14px"
                     });
+
                     const syncInnerHeight = (boxHeight) => {
-                        winBox.querySelectorAll('div').forEach(d => {
+                        const allDivs = winBox.querySelectorAll('div');
+                        for (let d of allDivs) {
                             if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== winBox) {
                                 const targetH = Math.max(150, boxHeight - 175);
-                                d.style.height = targetH + "px"; d.style.maxHeight = targetH + "px";
+                                d.style.height = targetH + "px";
+                                d.style.maxHeight = targetH + "px";
                             }
-                        });
+                        }
                     };
                     syncInnerHeight(480);
+
                     const resizeHandle = doc.createElement('div');
                     resizeHandle.innerHTML = '↖';
+                    resizeHandle.title = '按住左上角可自由扩大/缩小窗口';
                     Object.assign(resizeHandle.style, {
                         position: 'absolute', top: '2px', left: '4px', width: '24px', height: '24px',
                         cursor: 'nwse-resize', color: '#1f77b4', fontWeight: 'bold', fontSize: '16px',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10', userSelect: 'none'
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: '10',
+                        userSelect: 'none'
                     });
                     winBox.appendChild(resizeHandle);
 
                     let resizing = false, rStartX, rStartY, rOrigW, rOrigH, rOrigLeft, rOrigTop;
                     resizeHandle.addEventListener("mousedown", (e) => {
-                        resizing = true; const rect = winBox.getBoundingClientRect();
-                        winBox.style.left = rect.left + "px"; winBox.style.top = rect.top + "px";
-                        winBox.style.right = "auto"; winBox.style.bottom = "auto";
-                        rStartX = e.clientX; rStartY = e.clientY; rOrigW = rect.width; rOrigH = rect.height;
-                        rOrigLeft = rect.left; rOrigTop = rect.top; e.preventDefault(); e.stopPropagation();
+                        resizing = true;
+                        const rect = winBox.getBoundingClientRect();
+                        winBox.style.left = rect.left + "px";
+                        winBox.style.top = rect.top + "px";
+                        winBox.style.right = "auto";
+                        winBox.style.bottom = "auto";
+                        rStartX = e.clientX; rStartY = e.clientY;
+                        rOrigW = rect.width; rOrigH = rect.height;
+                        rOrigLeft = rect.left; rOrigTop = rect.top;
+                        e.preventDefault(); e.stopPropagation();
                     });
 
                     const headerBar = winBox.querySelector('div[data-testid="stHorizontalBlock"]');
@@ -521,18 +537,25 @@ else:
                         headerBar.style.cursor = "move";
                         headerBar.addEventListener("mousedown", (e) => {
                             if (e.target.closest("button")) return;
-                            dragging = true; const r = winBox.getBoundingClientRect();
-                            winBox.style.left = r.left + "px"; winBox.style.top = r.top + "px";
-                            winBox.style.right = "auto"; winBox.style.bottom = "auto";
-                            sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top; e.preventDefault();
+                            dragging = true;
+                            const r = winBox.getBoundingClientRect();
+                            winBox.style.left = r.left + "px";
+                            winBox.style.top = r.top + "px";
+                            winBox.style.right = "auto";
+                            winBox.style.bottom = "auto";
+                            sx = e.clientX; sy = e.clientY; ol = r.left; ot = r.top;
+                            e.preventDefault();
                         });
                     }
 
                     doc.addEventListener("mousemove", (e) => {
                         if (resizing) {
-                            const newW = Math.max(320, rOrigW + (rStartX - e.clientX));
-                            const newH = Math.max(360, rOrigH + (rStartY - e.clientY));
-                            winBox.style.width = newW + "px"; winBox.style.height = newH + "px";
+                            const dx = rStartX - e.clientX;
+                            const dy = rStartY - e.clientY;
+                            const newW = Math.max(320, rOrigW + dx);
+                            const newH = Math.max(360, rOrigH + dy);
+                            winBox.style.width = newW + "px";
+                            winBox.style.height = newH + "px";
                             winBox.style.left = (rOrigLeft - (newW - rOrigW)) + "px";
                             winBox.style.top = (rOrigTop - (newH - rOrigH)) + "px";
                             syncInnerHeight(newH);
@@ -544,7 +567,12 @@ else:
                     doc.addEventListener("mouseup", () => { resizing = false; dragging = false; });
 
                     const minBtn = doc.getElementById('js-min-ai-btn');
-                    if (minBtn) minBtn.onclick = () => { winBox.style.display = 'none'; openPill.style.display = 'block'; };
+                    if (minBtn) {
+                        minBtn.onclick = () => {
+                            winBox.style.display = 'none';
+                            openPill.style.display = 'block';
+                        };
+                    }
                 }
             }
         }, 300);
