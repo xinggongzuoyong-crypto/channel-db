@@ -499,12 +499,11 @@ else:
     )
     st.divider()
 
-     date_opts = list(daily_summary['当天日期'].unique())
-     default_dt_list = [bj_today_str] + [d for d in date_opts if d != bj_today_str] + ["全部日期"] if bj_today_str in date_opts else (date_opts + ["全部日期"] if date_opts else ["全部日期"])
-     with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", default_dt_list, key="d_dt")
-
+    if view_tab == "📅 每日渠道-打手-姿势数据":
         f1, f2, f3 = st.columns(3)
-        with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", ["全部日期"] + list(daily_summary['当天日期'].unique()), key="d_dt")
+        date_opts = list(daily_summary['当天日期'].unique())
+        default_dt_list = [bj_today_str] + [d for d in date_opts if d != bj_today_str] + ["全部日期"] if bj_today_str in date_opts else (date_opts + ["全部日期"] if date_opts else ["全部日期"])
+        with f1: sel_d_date = st.selectbox("筛选日期（仅自己可见）：", default_dt_list, key="d_dt")
         with f2: sel_d_ch = st.selectbox("筛选渠道（仅自己可见）：", ["全部渠道"] + list(daily_summary['channel'].unique()), key="d_ch")
         with f3:
             op_opts = daily_summary['operator_name'].unique() if sel_d_ch == "全部渠道" else daily_summary[daily_summary['channel'] == sel_d_ch]['operator_name'].unique()
@@ -640,8 +639,6 @@ else:
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim")
                 for line_info in tot_summaries:
                     st.info(line_info)
-
-
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
