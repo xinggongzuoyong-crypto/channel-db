@@ -944,25 +944,17 @@ else:
             const stTag = doc.createElement('style');
             stTag.id = 'ai-compact-css';
             stTag.textContent = `
+                .ai-float-box { background-color: #ffffff !important; }
                 .ai-float-box p, .ai-float-box li, .ai-float-box div[data-testid="stMarkdownContainer"] {
-                    font-size: 13px !important;
-                    line-height: 1.45 !important;
-                    margin-bottom: 4px !important;
+                    font-size: 13px !important; line-height: 1.45 !important; margin-bottom: 4px !important;
                 }
                 .ai-float-box h1, .ai-float-box h2, .ai-float-box h3, .ai-float-box h4 {
-                    font-size: 14px !important;
-                    margin: 6px 0 4px 0 !important;
+                    font-size: 14px !important; margin: 6px 0 4px 0 !important;
                 }
                 .ai-float-box table { font-size: 12px !important; }
-                .ai-float-box [data-testid="stChatMessage"] {
-                    padding: 6px 8px !important;
-                    gap: 6px !important;
-                }
+                .ai-float-box [data-testid="stChatMessage"] { padding: 6px 8px !important; gap: 6px !important; }
                 .ai-float-box [data-testid="stChatMessageAvatarUser"],
-                .ai-float-box [data-testid="stChatMessageAvatarAssistant"] {
-                    width: 24px !important;
-                    height: 24px !important;
-                }
+                .ai-float-box [data-testid="stChatMessageAvatarAssistant"] { width: 24px !important; height: 24px !important; }
             `;
             doc.head.appendChild(stTag);
         }
@@ -1001,7 +993,6 @@ else:
                                 }
                             });
                         };
-
 
                         Object.assign(targetEl.style, {
                             position: "fixed", bottom: "24px", right: "24px", zIndex: "99999",
@@ -1062,3 +1053,4 @@ else:
     })();
     </script>
     """, height=0, width=0)
+
