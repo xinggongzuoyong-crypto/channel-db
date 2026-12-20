@@ -835,25 +835,39 @@ else:
 
     if "ai_win_open" not in st.session_state:
         st.session_state.ai_win_open = False
+    if "ai_win_size" not in st.session_state:
+        st.session_state.ai_win_size = "S"
 
     @st.fragment
     def render_floating_ai_widget():
         memories = get_ai_memories()
-        st.markdown('<div class="ai-win-anchor"></div>', unsafe_allow_html=True)
+        sz_cfg = {"S": (450, 270), "M": (660, 440), "L": (900, 580)}
+        cur_w, cur_chat_h = sz_cfg.get(st.session_state.ai_win_size, (450, 270))
+        st.markdown(f'<div class="ai-win-anchor" data-w="{cur_w}"></div>', unsafe_allow_html=True)
+
         if not st.session_state.ai_win_open:
             if st.button("💬 展开 AI 客服", type="primary", key="open_ai_btn"):
                 st.session_state.ai_win_open = True
                 st.rerun()
         else:
             with st.container(border=True):
-                h1, h2, h3 = st.columns([5.8, 2.2, 2.0])
+                h1, b_s, b_m, b_l, h2, h3 = st.columns([4.2, 1.0, 1.0, 1.0, 1.4, 1.4])
                 with h1: st.markdown("**🤖 智能助手**")
+                with b_s:
+                    if st.button("小", key="ai_sz_s", use_container_width=True):
+                        st.session_state.ai_win_size = "S"; st.rerun()
+                with b_m:
+                    if st.button("中", key="ai_sz_m", use_container_width=True):
+                        st.session_state.ai_win_size = "M"; st.rerun()
+                with b_l:
+                    if st.button("大", key="ai_sz_l", use_container_width=True):
+                        st.session_state.ai_win_size = "L"; st.rerun()
                 with h2:
                     if st.button("清空", key="clear_chat_btn", use_container_width=True):
                         st.session_state.messages = [{"role": "assistant", "content": f"对话已清空！已加载 {len(memories)} 条团队经验。"}]
                         st.rerun()
                 with h3:
-                    if st.button("➖ 缩小", key="min_ai_btn", use_container_width=True):
+                    if st.button("收起", key="min_ai_btn", use_container_width=True):
                         st.session_state.ai_win_open = False
                         st.rerun()
 
@@ -874,11 +888,13 @@ else:
                                 st.rerun()
 
                 if "messages" not in st.session_state:
-                    st.session_state.messages = [{"role": "assistant", "content": f"你好！当前北京时间 **{bj_clock_str}**，已加载 **{len(memories)}** 条团队经验（粉单价：**{fan_price}**）。点窗口顶部 **小 / 中 / 大** 可一键切换窗口尺寸！"}]
+                    st.session_state.messages = [{"role": "assistant", "content": f"你好！当前北京时间 **{bj_clock_str}**，已加载 **{len(memories)}** 条团队经验。点右上角 **小 / 中 / 大** 可原生切换窗口尺寸！"}]
 
-                chat_box = st.container(height=280)
+                chat_box = st.container(height=cur_chat_h)
                 for msg in st.session_state.messages:
                     chat_box.chat_message(msg["role"]).write(msg["content"])
+
+
 
                 if prompt := st.chat_input("提问分析，或输入【记住：...】教我", key="float_ai_input"):
                     st.session_state.messages.append({"role": "user", "content": prompt})
