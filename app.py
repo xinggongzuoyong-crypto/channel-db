@@ -53,7 +53,8 @@ st.markdown("""
     div[class*="viewerBadge_container"] {
         display: none !important; visibility: hidden !important;
     }
-    section[data-testid="stSidebar"] > div:first-child { padding-top: 1.2rem !important; }
+    section[data-testid="stSidebar"] { width: 225px !important; min-width: 225px !important; max-width: 225px !important; }
+    section[data-testid="stSidebar"] > div:first-child { padding-top: 1.0rem !important; padding-left: 0.7rem !important; padding-right: 0.7rem !important; }
     section[data-testid="stSidebar"] div[role="radiogroup"] label {
         padding: 6px 10px; border-radius: 6px; margin-bottom: 2px; transition: background 0.15s;
     }
