@@ -944,7 +944,13 @@ else:
             const stTag = doc.createElement('style');
             stTag.id = 'ai-compact-css';
             stTag.textContent = `
-                .ai-float-box { background-color: #ffffff !important; }
+                .ai-float-box { background-color: #ffffff !important; --ai-chat-h: 350px; }
+                .ai-float-box > div[data-testid="stVerticalBlockBorderWrapper"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stElementContainer"]:has([data-testid="stVerticalBlockBorderWrapper"]) [data-testid="stVerticalBlockBorderWrapper"],
+                .ai-float-box [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"] {
+                    height: var(--ai-chat-h) !important;
+                    max-height: var(--ai-chat-h) !important;
+                    min-height: var(--ai-chat-h) !important;
+                }
                 .ai-float-box p, .ai-float-box li, .ai-float-box div[data-testid="stMarkdownContainer"] {
                     font-size: 13px !important; line-height: 1.45 !important; margin-bottom: 4px !important;
                 }
@@ -980,14 +986,9 @@ else:
                             targetEl.style.right = "24px";
                             targetEl.style.bottom = "24px";
                             const innerH = Math.max(240, h - 185);
-                            const chatBoxes = targetEl.querySelectorAll('[data-testid="stVerticalBlockBorderWrapper"]');
-                            if (chatBoxes.length > 1) {
-                                const innerBox = chatBoxes[chatBoxes.length - 1];
-                                innerBox.style.setProperty('height', innerH + 'px', 'important');
-                                innerBox.style.setProperty('max-height', innerH + 'px', 'important');
-                            }
+                            targetEl.style.setProperty('--ai-chat-h', innerH + 'px');
                             targetEl.querySelectorAll('div').forEach(d => {
-                                if (d !== targetEl && d.getAttribute('style') && d.getAttribute('style').includes('280px')) {
+                                if (d !== targetEl && d.clientHeight >= 250 && d.clientHeight <= 310 && getComputedStyle(d).overflowY === 'auto') {
                                     d.style.setProperty('height', innerH + 'px', 'important');
                                     d.style.setProperty('max-height', innerH + 'px', 'important');
                                 }
@@ -1053,4 +1054,3 @@ else:
     })();
     </script>
     """, height=0, width=0)
-
