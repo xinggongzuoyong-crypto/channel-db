@@ -940,6 +940,33 @@ else:
     <script>
     (function() {
         const doc = window.parent.document;
+        if (!doc.getElementById('ai-compact-css')) {
+            const stTag = doc.createElement('style');
+            stTag.id = 'ai-compact-css';
+            stTag.textContent = `
+                .ai-float-box p, .ai-float-box li, .ai-float-box div[data-testid="stMarkdownContainer"] {
+                    font-size: 13px !important;
+                    line-height: 1.45 !important;
+                    margin-bottom: 4px !important;
+                }
+                .ai-float-box h1, .ai-float-box h2, .ai-float-box h3, .ai-float-box h4 {
+                    font-size: 14px !important;
+                    margin: 6px 0 4px 0 !important;
+                }
+                .ai-float-box table { font-size: 12px !important; }
+                .ai-float-box [data-testid="stChatMessage"] {
+                    padding: 6px 8px !important;
+                    gap: 6px !important;
+                }
+                .ai-float-box [data-testid="stChatMessageAvatarUser"],
+                .ai-float-box [data-testid="stChatMessageAvatarAssistant"] {
+                    width: 24px !important;
+                    height: 24px !important;
+                }
+            `;
+            doc.head.appendChild(stTag);
+        }
+
         setInterval(() => {
             const winMarker = doc.querySelector('.ai-win-anchor');
             if (winMarker) {
@@ -949,32 +976,37 @@ else:
                     const isBtnOnly = targetEl.querySelector('button') && !targetEl.querySelector('textarea');
                     if (isBtnOnly) {
                         Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "110px", right: "24px", zIndex: "99999", width: "auto"
+                            position: "fixed", bottom: "90px", right: "24px", zIndex: "99999", width: "auto"
                         });
                     } else {
+                        targetEl.classList.add('ai-float-box');
                         const applySize = (w, h) => {
-                            targetEl.style.width = w + "px"; targetEl.style.height = h + "px";
-                            targetEl.style.left = "auto"; targetEl.style.top = "auto";
-                            targetEl.style.right = "24px"; targetEl.style.bottom = "80px";
+                            targetEl.style.width = w + "px";
+                            targetEl.style.height = h + "px";
+                            targetEl.style.left = "auto";
+                            targetEl.style.top = "auto";
+                            targetEl.style.right = "24px";
+                            targetEl.style.bottom = "24px";
+                            const innerH = Math.max(220, h - 180);
                             targetEl.querySelectorAll('div').forEach(d => {
-                                if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 200 && d !== targetEl) {
-                                    const innerH = Math.max(180, h - 185);
-                                    d.style.height = innerH + "px"; d.style.maxHeight = innerH + "px";
+                                if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 180 && d !== targetEl) {
+                                    d.style.height = innerH + "px";
+                                    d.style.maxHeight = innerH + "px";
                                 }
                             });
                         };
                         Object.assign(targetEl.style, {
-                            position: "fixed", bottom: "80px", right: "24px", zIndex: "99999",
-                            maxWidth: "94vw", maxHeight: "88vh", backgroundColor: "#ffffff",
+                            position: "fixed", bottom: "24px", right: "24px", zIndex: "99999",
+                            maxWidth: "94vw", maxHeight: "92vh", backgroundColor: "#ffffff",
                             borderRadius: "12px", boxShadow: "0 10px 35px rgba(0,0,0,0.25)",
-                            border: "1px solid #cbd5e1", overflow: "hidden", paddingTop: "32px",
-                            transition: "width 0.15s ease, height 0.15s ease"
+                            border: "1px solid #cbd5e1", overflowY: "auto", overflowX: "hidden",
+                            paddingTop: "30px", transition: "width 0.15s ease, height 0.15s ease"
                         });
-                        applySize(420, 480);
+                        applySize(450, 560);
 
                         const topBar = doc.createElement('div');
                         Object.assign(topBar.style, {
-                            position: 'absolute', top: '0', left: '0', right: '0', height: '30px',
+                            position: 'absolute', top: '0', left: '0', right: '0', height: '28px',
                             backgroundColor: '#f1f5f9', borderBottom: '1px solid #e2e8f0',
                             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                             padding: '0 10px', cursor: 'move', userSelect: 'none', zIndex: '20',
@@ -984,12 +1016,12 @@ else:
                         titleSpan.textContent = '✥ 按住此处拖动';
                         const btnBox = doc.createElement('div');
                         Object.assign(btnBox.style, { display: 'flex', gap: '4px' });
-                        [['小', 400, 460], ['中', 620, 620], ['大', 880, 760]].forEach(([lbl, w, h]) => {
+                        [['小', 450, 560], ['中', 660, 680], ['大', 900, 800]].forEach(([lbl, w, h]) => {
                             const b = doc.createElement('button');
                             b.textContent = lbl;
                             Object.assign(b.style, {
                                 border: '1px solid #cbd5e1', background: '#fff', borderRadius: '4px',
-                                padding: '1px 7px', cursor: 'pointer', fontSize: '11px'
+                                padding: '1px 8px', cursor: 'pointer', fontSize: '11px'
                             });
                             b.onclick = (e) => { e.stopPropagation(); applySize(w, h); };
                             btnBox.appendChild(b);
