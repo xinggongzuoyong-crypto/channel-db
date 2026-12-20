@@ -769,9 +769,9 @@ else:
             st.session_state["sim_active_text"] = ""
 
         sim_raw = st.text_area(
-            "直接从表格复制【渠道  打手  姿势】三列粘贴到下方（支持 Tab 分隔或空格分隔，每行一组）：",
+            "直接从表格复制【渠道  打手】两列粘贴到下方（支持 Tab 分隔或空格分隔，每行一组）：",
             height=260,
-            placeholder="例如：\n懂\t叶安\tq站\n阿索洛\t小七\t抖音直播\n七百万\t阿杰\t快手私信\n（支持一次性粘贴几十、几百甚至上千条组合...）",
+            placeholder="例如：\n懂\t叶安\n阿索洛\t小七\n七百万\t阿杰\n（支持一次性粘贴几十、几百甚至上千条组合...）",
             key="sim_paste_box"
         )
 
@@ -790,28 +790,28 @@ else:
             pairs = []
             for line in active_text.strip().split('\n'):
                 parts = [p.strip() for p in (line.split('\t') if '\t' in line else re.split(r'\s+', line.strip())) if p.strip()]
-                if len(parts) >= 3:
-                    pairs.append((parts[0], parts[1], parts[2]))
+                if len(parts) >= 2:
+                    pairs.append((parts[0], parts[1]))
             if not pairs:
-                st.warning("⚠️ 未识别到有效的【渠道 打手 姿势】三列数据，请确保每行包含这 3 项。")
+                st.warning("⚠️ 未识别到有效的【渠道 打手】两列数据，请确保每行包含这两项。")
             else:
-                st.success(f"✅ 已成功识别 **{len(pairs)}** 组排粉组合，对比结果如下：")
-                base_sim = pd.DataFrame(pairs, columns=["渠道", "打手", "姿势"])
+                st.success(f"✅ 已成功识别 **{len(pairs)}** 组【渠道+打手】排粉组合，对比结果如下：")
+                base_sim = pd.DataFrame(pairs, columns=["渠道", "打手"])
                 win_days = {"3天": 2, "7天": 6, "15天": 14, "30天": 29}
                 out_df = base_sim.copy()
                 tot_summaries = []
 
                 for w_label in sel_windows:
                     sub_d = df[df['record_date'] >= (bj_today_dt - timedelta(days=win_days[w_label]))]
-                    agg = sub_d.groupby(['channel', 'operator_name', 'method'], as_index=False).agg(
+                    agg = sub_d.groupby(['channel', 'operator_name'], as_index=False).agg(
                         _fans=('fans', 'sum'), _dl=('downloads', 'sum'), _p1=('first_pay', 'sum'),
                         _bp1=('big_first_pay', 'sum'), _p3=('third_pay', 'sum'), _bp3=('big_third_pay', 'sum'),
                         _loss=('customer_loss', 'sum')
                     )
-                    m = base_sim.merge(agg, left_on=["渠道", "打手", "姿势"], right_on=["channel", "operator_name", "method"], how="left").fillna(0)
+                    m = base_sim.merge(agg, left_on=["渠道", "打手"], right_on=["channel", "operator_name"], how="left").fillna(0)
                     cost_s = m['_fans'] * fan_price
                     out_df[f"{w_label}粉量"] = m['_fans'].astype(int)
-                    out_df[f"{w_label}下载率"] = (m['_dl'] / m['_fans'].replace(0, pd.NA) * 100).fillna(0).round(2)
+                    out_df[f"{w_label}下载率"] = (m['_dl'] / m['_fans'].replace(0, pd.NA) * 100).fillna(0).round(0).astype(int)
                     out_df[f"{w_label}大首冲占比"] = (m['_bp1'] / m['_p1'].replace(0, pd.NA) * 100).fillna(0).round(0).astype(int)
                     out_df[f"{w_label}三单成本"] = (cost_s / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
                     out_df[f"{w_label}总客损"] = m['_loss'].round(0).astype(int)
@@ -826,7 +826,7 @@ else:
                     scost = sf * fan_price
                     smult = round(sloss / scost, 1) if scost > 0 else 0.0
                     tot_summaries.append(
-                        f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 下载率 **{round(sdl/sf*100,2) if sf>0 else 0}%** ｜ "
+                        f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 下载率 **{int(round(sdl/sf*100)) if sf>0 else 0}%** ｜ "
                         f"大首冲占比 **{int(round(sbp1/sp1*100)) if sp1>0 else 0}%** ｜ 大三单占比 **{int(round(sbp3/sp3*100)) if sp3>0 else 0}%** ｜ "
                         f"三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ 总客损 **{sloss}** ｜ "
                         f"三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}** ｜ 资源倍数 **{smult}**"
@@ -835,6 +835,7 @@ else:
                 for line_info in tot_summaries:
                     st.info(line_info)
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim", show_summary=False)
+
     @st.cache_data(ttl=60)
     def get_ai_memories():
         res = supabase.table("ai_memory").select("id, rule_text").order("id", desc=False).execute()
