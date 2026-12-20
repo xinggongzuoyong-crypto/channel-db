@@ -171,8 +171,6 @@ def process_and_upload(rows_list):
         })
     return records
 
-df = load_all_data()
-
 @st.cache_data(ttl=30)
 def get_last_updated_cached():
     cfg_time = supabase.table("app_config").select("last_updated").eq("id", 1).execute()
