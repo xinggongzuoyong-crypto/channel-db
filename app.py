@@ -567,6 +567,11 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             updateSum();
         }}
 
+        let dragReady = false;
+        const resetAll = () => {{
+            isDown = false; dragReady = false; startCell = null; selBounds = null; clearSel();
+            sbar.innerHTML = '<span>💡 鼠标拖选格子自动算<b>总和/平均/计数</b>，按 <b>Ctrl+C</b> 可直接复制到 Excel</span><div><button class="cp-btn" onclick="copyAllTable()">📋 复制整表</button></div>';
+        }};
         tbl.addEventListener('mousedown', (e) => {{
             if (e.button !== 0) return;
             const td = e.target.closest('td');
@@ -574,31 +579,26 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             e.preventDefault();
             document.getElementById('wrapBox').focus();
             isDown = true;
+            dragReady = false;
             startCell = getCoords(td);
             selectRange(startCell, startCell);
+            setTimeout(() => {{ if (isDown) dragReady = true; }}, 80);
         }});
         tbl.addEventListener('mouseover', (e) => {{
-            if (!isDown || !startCell) return;
-            if (e.buttons !== 1) {{ isDown = false; return; }}
+            if (!isDown || !dragReady || !startCell) return;
+            if (e.buttons !== 1) {{ isDown = false; dragReady = false; return; }}
             const td = e.target.closest('td');
             if (!td) return;
             selectRange(startCell, getCoords(td));
         }});
-        const resetAll = () => {{
-            isDown = false; startCell = null; selBounds = null; clearSel();
-            sbar.innerHTML = '<span>💡 鼠标拖选格子自动算<b>总和/平均/计数</b>，按 <b>Ctrl+C</b> 可直接复制到 Excel</span><div><button class="cp-btn" onclick="copyAllTable()">📋 复制整表</button></div>';
-        }};
-        const stopDrag = () => {{ isDown = false; }};
+        const stopDrag = () => {{ isDown = false; dragReady = false; }};
         document.addEventListener('mouseup', stopDrag);
         window.addEventListener('mouseup', stopDrag);
-        window.addEventListener('blur', stopDrag);
+        window.addEventListener('blur', resetAll);
         document.addEventListener('mousedown', (e) => {{
             if (!e.target.closest('#grid') && !e.target.closest('#sbar')) resetAll();
         }});
-        try {{
-            window.parent.document.addEventListener('mouseup', stopDrag);
-            window.parent.document.addEventListener('mousedown', resetAll);
-        }} catch (err) {{}}
+
 
 
 
