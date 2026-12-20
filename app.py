@@ -576,12 +576,18 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             selectRange(startCell, startCell);
         }});
         tbl.addEventListener('mouseover', (e) => {{
+            if (e.buttons !== 1) {{ isDown = false; return; }}
             if (!isDown || !startCell) return;
             const td = e.target.closest('td');
             if (!td) return;
             selectRange(startCell, getCoords(td));
         }});
-        document.addEventListener('mouseup', () => {{ isDown = false; }});
+        const stopDrag = () => {{ isDown = false; }};
+        document.addEventListener('mouseup', stopDrag);
+        window.addEventListener('mouseup', stopDrag);
+        window.addEventListener('blur', stopDrag);
+        try {{ window.parent.document.addEventListener('mouseup', stopDrag); }} catch (err) {{}}
+
 
         document.addEventListener('keydown', (e) => {{
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {{
