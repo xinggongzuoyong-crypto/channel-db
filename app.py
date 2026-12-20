@@ -704,30 +704,12 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
                 }}
                 const st = pDoc.createElement('style');
                 st.id = 'fs-inline-filter-css';
-                st.textContent = `
-                    .block-container [data-testid="stRadio"],
-                    .block-container [data-testid="stAlert"] { display: none !important; }
-                    .block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) {
-                        position: fixed !important;
-                        top: 6px !important;
-                        left: 225px !important;
-                        width: 540px !important;
-                        z-index: 999999 !important;
-                        gap: 6px !important;
-                        background: transparent !important;
-                    }
-                    .block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) label {
-                        display: none !important;
-                    }
-                    .block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) div[data-baseweb="select"] > div {
-                        min-height: 24px !important;
-                        height: 24px !important;
-                        font-size: 11.5px !important;
-                        padding-top: 0 !important;
-                        padding-bottom: 0 !important;
-                    }
-                `;
+                st.textContent = '.block-container [data-testid="stRadio"], .block-container [data-testid="stAlert"] {{ display: none !important; }} '
+                    + '.block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) {{ position: fixed !important; top: 6px !important; left: 225px !important; width: 540px !important; z-index: 999999 !important; gap: 6px !important; background: transparent !important; }} '
+                    + '.block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) label {{ display: none !important; }} '
+                    + '.block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) div[data-baseweb="select"] > div {{ min-height: 24px !important; height: 24px !important; font-size: 11.5px !important; padding-top: 0 !important; padding-bottom: 0 !important; }}';
                 pDoc.head.appendChild(st);
+
 
                 const targetH = Math.max(540, window.parent.innerHeight - 22);
                 iframe.style.height = targetH + 'px';
