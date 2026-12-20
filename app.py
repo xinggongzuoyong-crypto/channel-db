@@ -687,18 +687,49 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             const pDoc = window.parent.document;
             const sidebar = pDoc.querySelector('section[data-testid="stSidebar"]');
             const mainBlock = pDoc.querySelector('.block-container');
+            const hdr = pDoc.querySelector('header[data-testid="stHeader"]');
             if (!iframe) return;
             isFull = !isFull;
+
+            const oldBar = pDoc.getElementById('fs-inline-filter-css');
+            if (oldBar) oldBar.remove();
+
             if (isFull) {{
                 iframe.dataset.origH = iframe.style.height || iframe.getAttribute('height') || '';
                 if (sidebar) sidebar.style.setProperty('display', 'none', 'important');
+                if (hdr) hdr.style.setProperty('display', 'none', 'important');
                 if (mainBlock) {{
                     mainBlock.style.setProperty('max-width', '100%', 'important');
-                    mainBlock.style.setProperty('padding-top', '0.4rem', 'important');
-                    mainBlock.style.setProperty('padding-left', '0.8rem', 'important');
-                    mainBlock.style.setProperty('padding-right', '0.8rem', 'important');
+                    mainBlock.style.setProperty('padding', '4px 10px 0 10px', 'important');
                 }}
-                const targetH = Math.max(480, window.parent.innerHeight - 175);
+                const st = pDoc.createElement('style');
+                st.id = 'fs-inline-filter-css';
+                st.textContent = `
+                    .block-container [data-testid="stRadio"],
+                    .block-container [data-testid="stAlert"] { display: none !important; }
+                    .block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) {
+                        position: fixed !important;
+                        top: 6px !important;
+                        left: 225px !important;
+                        width: 540px !important;
+                        z-index: 999999 !important;
+                        gap: 6px !important;
+                        background: transparent !important;
+                    }
+                    .block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) label {
+                        display: none !important;
+                    }
+                    .block-container [data-testid="stHorizontalBlock"]:has([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) div[data-baseweb="select"] > div {
+                        min-height: 24px !important;
+                        height: 24px !important;
+                        font-size: 11.5px !important;
+                        padding-top: 0 !important;
+                        padding-bottom: 0 !important;
+                    }
+                `;
+                pDoc.head.appendChild(st);
+
+                const targetH = Math.max(540, window.parent.innerHeight - 22);
                 iframe.style.height = targetH + 'px';
                 if (scrollBox) scrollBox.style.maxHeight = (targetH - 64) + 'px';
                 if (btn) {{
@@ -709,11 +740,10 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
                 }}
             }} else {{
                 if (sidebar) sidebar.style.removeProperty('display');
+                if (hdr) hdr.style.removeProperty('display');
                 if (mainBlock) {{
                     mainBlock.style.removeProperty('max-width');
-                    mainBlock.style.removeProperty('padding-top');
-                    mainBlock.style.removeProperty('padding-left');
-                    mainBlock.style.removeProperty('padding-right');
+                    mainBlock.style.removeProperty('padding');
                 }}
                 if (iframe.dataset.origH) {{
                     iframe.style.height = iframe.dataset.origH.includes('px') ? iframe.dataset.origH : (iframe.dataset.origH + 'px');
@@ -731,6 +761,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
         document.addEventListener('keydown', (e) => {{
             if (e.key === 'Escape' && isFull) toggleFullScreen();
         }});
+
 
     </script>
     </body>
