@@ -54,6 +54,7 @@ def run_sync(sheet_url: str):
 
     big_first_map = {}
     big_third_map = {}
+    hgr_map = {}
     if not df_detail.empty:
         for row in df_detail.values.tolist()[1:]:
             if len(row) < 19: continue
@@ -66,10 +67,14 @@ def run_sync(sheet_url: str):
             age = c_int(row, 13)
             p1 = c_int(row, 15)
             p3 = c_int(row, 18)
+            hgr_v = c_int(row, 26)
+            k = (d_date, d_card, d_ch, d_op, d_m)
             if age > 23:
-                k = (d_date, d_card, d_ch, d_op, d_m)
                 big_first_map[k] = big_first_map.get(k, 0) + p1
                 big_third_map[k] = big_third_map.get(k, 0) + p3
+            if hgr_v > 0:
+                hgr_map[k] = hgr_map.get(k, 0) + hgr_v
+
 
     bj_now = datetime.utcnow() + timedelta(hours=8)
     cutoff_str = (bj_now - timedelta(days=30)).strftime('%Y-%m-%d')
@@ -99,7 +104,6 @@ def run_sync(sheet_url: str):
         p5 = c_int(row, 19)
         p6 = c_int(row, 20)
         loss = c_flt(row, 21)
-        hgr = c_int(row, 26)
 
         if ch == "未知渠道" or (fans == 0 and dl == 0 and p1 == 0 and p3 == 0 and loss == 0):
             continue
@@ -110,7 +114,7 @@ def run_sync(sheet_url: str):
             "card_key": card_k, "channel": ch, "operator_name": op, "method": mtd,
             "fans": fans, "downloads": dl, "first_pay": p1, "big_first_pay": big_first_map.get(k, 0),
             "second_pay": s1, "third_pay": p3, "big_third_pay": big_third_map.get(k, 0),
-            "fourth_pay": p4, "fifth_pay": p5, "sixth_pay": p6, "customer_loss": loss, "huiguorou": hgr
+            "fourth_pay": p4, "fifth_pay": p5, "sixth_pay": p6, "customer_loss": loss, "huiguorou": hgr_map.get(k, 0)
         })
 
     if not records:
