@@ -410,17 +410,17 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
                     style += "background-color:#f8d7da; color:#721c24; font-weight:bold;"
             
             is_pct = any(k in c for k in ["下载率", "首充率", "大首充占比", "大三充占比", "大三单占比"])
-            is_int_col = any(k in c for k in ["客损", "粉单价", "大首充占比", "大三充占比", "大三单占比"])
             if isinstance(val, (int, float)):
-                if is_int_col:
+                if "首充率" in c:
+                    disp_v = f"{val:.1f}%"
+                elif "倍数" in c:
+                    disp_v = f"{val:.1f}"
+                else:
                     iv = int(round(val))
                     disp_v = f"{iv}%" if is_pct else f"{iv}"
-                elif any(k in c for k in ["下载率", "首充率"]):
-                    disp_v = f"{val:.2f}%"
-                else:
-                    disp_v = f"{val:.1f}"
             else:
                 disp_v = f"{val}%" if is_pct else str(val)
+
 
             
             is_num = "1" if isinstance(val, (int, float)) else "0"
