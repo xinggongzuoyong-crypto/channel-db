@@ -754,7 +754,7 @@ else:
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
         render_native_fast_table(op_rank_df, max_rows=1000, tbl_id="tab4_op", show_summary=False)
-        elif view_tab == "🧮 排粉模拟器":
+    elif view_tab == "🧮 排粉模拟器":
         st.markdown("#### 🧮 排粉模拟器（粘贴今日排粉组合，一键透视过去 3天 / 7天 / 15天 / 30天 历史表现）")
         sel_windows = st.multiselect(
             "选择要对比的历史周期（默认 3天、7天，可按需添加 15天/30天）：",
