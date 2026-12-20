@@ -361,8 +361,9 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
         "channel": "渠道", "operator_name": "打手", "method": "姿势",
         "下载率(%)": "下载率", "首充率(%)": "首充率",
         "大首充占比(%)": "大首充占比", "大三充占比(%)": "大三充占比",
-        "回锅肉占比(%)": "回锅肉占比"
+        "回锅肉占比(%)": "回锅肉占比", "预估资源倍数": "倍数"
     }
+
 
     display_df = target_df.rename(columns=rename_map).head(max_rows).reset_index(drop=True)
 
@@ -436,20 +437,26 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
         rows_html.append(f"<tr>{''.join(tds)}</tr>")
 
-    exact_height = min(len(display_df) * 29 + 76, 1360)
+    exact_height = min(len(display_df) * 29 + 106, 660)
     html_code = f"""
     <!DOCTYPE html>
     <html>
     <head>
     <style>
-        body {{ margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-        .wrap {{ border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; background: #fff; }}
-        .tbl-scroll {{ max-height: {exact_height - 34}px; overflow: auto; }}
-        table {{ width: auto; min-width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: center; }}
-        th {{ position: sticky; top: 0; background: #f8fafc; color: #334155; font-weight: 600; padding: 6px 6px; border-bottom: 1px solid #cbd5e1; border-right: 1px solid #eef2f6; cursor: pointer; white-space: nowrap; z-index: 2; text-align: center; }}
+        html, body {{ margin: 0; padding: 0; width: 100%; overflow-x: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+        .wrap {{ width: 100%; box-sizing: border-box; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; background: #fff; }}
+        .tbl-scroll {{ width: 100%; max-height: {exact_height - 64}px; overflow-x: auto; overflow-y: auto; }}
+        .tbl-scroll::-webkit-scrollbar {{ height: 10px; width: 10px; }}
+        .tbl-scroll::-webkit-scrollbar-thumb {{ background: #94a3b8; border-radius: 5px; }}
+        .tbl-scroll::-webkit-scrollbar-track {{ background: #f1f5f9; }}
+        table {{ width: max-content; min-width: 100%; border-collapse: collapse; font-size: 11.5px; text-align: center; }}
+        th {{ position: sticky; top: 0; background: #f8fafc; color: #334155; font-weight: 600; padding: 4px 3px; border-bottom: 1px solid #cbd5e1; border-right: 1px solid #eef2f6; cursor: pointer; white-space: nowrap; z-index: 2; text-align: center; }}
+        th:first-child {{ position: sticky; left: 0; z-index: 4; border-right: 2px solid #cbd5e1; }}
+        td:first-child {{ position: sticky; left: 0; background: #ffffff; z-index: 1; font-weight: 600; border-right: 2px solid #e2e8f0; }}
         th:hover {{ filter: brightness(0.95); }}
-        td {{ padding: 5px 6px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f8fafc; color: #1e293b; white-space: nowrap; cursor: cell; text-align: center; }}
-        tr:hover td {{ background-color: #f8fafc; }}
+        td {{ padding: 3px 3px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f8fafc; color: #1e293b; white-space: nowrap; cursor: cell; text-align: center; }}
+        tr:hover td {{ background-color: #dbeafe !important; }}
+        tr:hover td:first-child {{ background-color: #bfdbfe !important; }}
         td.sel {{ box-shadow: inset 0 0 0 999px rgba(37, 99, 235, 0.12) !important; }}
         td.sel-t {{ border-top: 2px solid #2563eb !important; }}
         td.sel-b {{ border-bottom: 2px solid #2563eb !important; }}
@@ -464,12 +471,17 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
     </head>
     <body>
     <div class="wrap" tabindex="0" id="wrapBox">
+        <div style="height:30px; background:#f8fafc; border-bottom:1px solid #cbd5e1; padding:0 10px; display:flex; align-items:center; justify-content:space-between; font-size:12px; color:#64748b;">
+            <span>📌 支持点击表头排序 · 拖拽框选自动计算</span>
+            <button class="cp-btn" id="fsBtn" style="background:#0f172a; padding:2px 10px;" onclick="toggleFullScreen()">⛶ 全屏查看</button>
+        </div>
         <div class="tbl-scroll">
             <table id="grid">
                 <thead><tr>{ths}</tr></thead>
                 <tbody>{''.join(rows_html)}</tbody>
             </table>
         </div>
+        <div id="floatTip" style="display:none; position:fixed; z-index:999999; background:rgba(15,23,42,0.92); color:#fff; padding:5px 10px; border-radius:6px; font-size:12px; pointer-events:none; box-shadow:0 4px 12px rgba(0,0,0,0.25); white-space:nowrap;"></div>
         <div class="status-bar" id="sbar">
             <span>💡 鼠标拖选格子自动算<b>总和/平均/计数</b>，按 <b>Ctrl+C</b> 可直接复制到 Excel</span>
             <div>
@@ -481,11 +493,30 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
     <script>
         const tbl = document.getElementById('grid');
         const sbar = document.getElementById('sbar');
-        let isDown = false, startCell = null, selBounds = null;
+        const floatTip = document.getElementById('floatTip');
+        let isDown = false, dragReady = false, startCell = null, selBounds = null;
+        let lastMouseX = 0, lastMouseY = 0;
+
         function getCoords(td) {{ return {{ r: td.parentElement.rowIndex, c: td.cellIndex }}; }}
         function clearSel() {{
             tbl.querySelectorAll('td.sel').forEach(el => el.classList.remove('sel', 'sel-t', 'sel-b', 'sel-l', 'sel-r'));
         }}
+
+        function posFloatTip(x, y) {{
+            if (!floatTip || floatTip.style.display === 'none') return;
+            const left = Math.min(x + 14, window.innerWidth - floatTip.offsetWidth - 10);
+            const top = Math.min(y + 18, window.innerHeight - floatTip.offsetHeight - 10);
+            floatTip.style.left = Math.max(6, left) + 'px';
+            floatTip.style.top = Math.max(6, top) + 'px';
+        }}
+
+        document.addEventListener('mousemove', (e) => {{
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+            if (isDown && floatTip && floatTip.style.display !== 'none') {{
+                posFloatTip(lastMouseX, lastMouseY);
+            }}
+        }});
 
         function getSelectedTSV() {{
             if (!selBounds) return "";
@@ -543,13 +574,25 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
                     if (!isNaN(v)) nums.push(v);
                 }}
             }});
-            const rightHtml = `<div><button class="cp-btn" onclick="copySelNow()">📋 复制选中</button> <button class="cp-btn" style="background:#475569;" onclick="copyAllTable()">复制整表</button></div>`;
+            const btn1 = '<button class="cp-btn" onclick="copySelNow()">📋 复制选中</button>';
+            const btn2 = '<button class="cp-btn" style="background:#475569;" onclick="copyAllTable()">复制整表</button>';
+            const rightHtml = `<div>${{btn1}} ${{btn2}}</div>`;
             if (nums.length > 0) {{
                 const sum = nums.reduce((a, b) => a + b, 0);
                 const avg = sum / nums.length;
-                sbar.innerHTML = `<span>📊 选区汇总 ｜ 计数：<b>${{nums.length}}</b> ｜ 总和：<b class="sum-highlight">${{Number(sum.toFixed(2))}}</b> ｜ 平均：<b>${{Number(avg.toFixed(2))}}</b></span>${{rightHtml}}`;
+                const sumStr = Number(sum.toFixed(2));
+                const avgStr = Number(avg.toFixed(2));
+                sbar.innerHTML = `<span>📊 选区汇总 ｜ 计数：<b>${{nums.length}}</b> ｜ 总和：<b class="sum-highlight">${{sumStr}}</b> ｜ 平均：<b>${{avgStr}}</b></span>${{rightHtml}}`;
+                if (floatTip && sels.length > 1) {{
+                    floatTip.innerHTML = `计数: <b>${{nums.length}}</b> ｜ 总和: <b style="color:#4ade80; font-size:13.5px;">${{sumStr}}</b> ｜ 平均: <b>${{avgStr}}</b>`;
+                    floatTip.style.display = 'block';
+                    posFloatTip(lastMouseX, lastMouseY);
+                }} else if (floatTip) {{
+                    floatTip.style.display = 'none';
+                }}
             }} else if (sels.length > 0) {{
                 sbar.innerHTML = `<span>已选中 ${{sels.length}} 个单元格（按 Ctrl+C 复制）</span>${{rightHtml}}`;
+                if (floatTip) floatTip.style.display = 'none';
             }}
         }}
 
@@ -574,11 +617,13 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             updateSum();
         }}
 
-        let dragReady = false;
         const resetAll = () => {{
+            if (floatTip) floatTip.style.display = 'none';
             isDown = false; dragReady = false; startCell = null; selBounds = null; clearSel();
-            sbar.innerHTML = '<span>💡 鼠标拖选格子自动算<b>总和/平均/计数</b>，按 <b>Ctrl+C</b> 可直接复制到 Excel</span><div><button class="cp-btn" onclick="copyAllTable()">📋 复制整表</button></div>';
+            const btnAll = '<button class="cp-btn" onclick="copyAllTable()">📋 复制整表</button>';
+            sbar.innerHTML = '<span>💡 鼠标拖选格子自动算<b>总和/平均/计数</b>，按 <b>Ctrl+C</b> 可直接复制到 Excel</span><div>' + btnAll + '</div>';
         }};
+
         tbl.addEventListener('mousedown', (e) => {{
             if (e.button !== 0) return;
             const td = e.target.closest('td');
@@ -591,6 +636,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             selectRange(startCell, startCell);
             setTimeout(() => {{ if (isDown) dragReady = true; }}, 80);
         }});
+
         tbl.addEventListener('mouseover', (e) => {{
             if (!isDown || !dragReady || !startCell) return;
             if (e.buttons !== 1) {{ isDown = false; dragReady = false; return; }}
@@ -598,6 +644,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             if (!td) return;
             selectRange(startCell, getCoords(td));
         }});
+
         const stopDrag = () => {{ isDown = false; dragReady = false; }};
         document.addEventListener('mouseup', stopDrag);
         window.addEventListener('mouseup', stopDrag);
@@ -605,9 +652,6 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
         document.addEventListener('mousedown', (e) => {{
             if (!e.target.closest('#grid') && !e.target.closest('#sbar')) resetAll();
         }});
-
-
-
 
         document.addEventListener('keydown', (e) => {{
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {{
@@ -634,11 +678,38 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             }});
             rows.forEach(r => tbody.appendChild(r));
         }}
+
+        let isFull = false;
+        function toggleFullScreen() {{
+            const iframe = window.frameElement;
+            const btn = document.getElementById('fsBtn');
+            const scrollBox = document.querySelector('.tbl-scroll');
+            if (!iframe) return;
+            isFull = !isFull;
+            if (isFull) {{
+                iframe.dataset.origStyle = iframe.getAttribute('style') || '';
+                Object.assign(iframe.style, {{
+                    position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh',
+                    zIndex: '999999', backgroundColor: '#ffffff', border: 'none', margin: '0'
+                }});
+                if (scrollBox) scrollBox.style.maxHeight = 'calc(100vh - 66px)';
+                if (btn) {{ btn.textContent = '✕ 退出全屏 (Esc)'; btn.style.background = '#dc2626'; }}
+            }} else {{
+                iframe.setAttribute('style', iframe.dataset.origStyle || '');
+                if (scrollBox) scrollBox.style.maxHeight = '{exact_height - 64}px';
+                if (btn) {{ btn.textContent = '⛶ 全屏查看'; btn.style.background = '#0f172a'; }}
+            }}
+        }}
+
+        document.addEventListener('keydown', (e) => {{
+            if (e.key === 'Escape' && isFull) toggleFullScreen();
+        }});
     </script>
     </body>
     </html>
     """
     st.components.v1.html(html_code, height=exact_height + 6)
+
 if df.empty:
     st.info("👋 暂无数据！请点击左侧边栏底部【🔄 谷歌表格同步设置】粘贴表格链接并同步，或展开【📥 本地表格补充导入】上传 Excel。")
 else:
