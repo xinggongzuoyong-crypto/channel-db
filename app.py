@@ -851,8 +851,8 @@ else:
                 st.rerun()
         else:
             with st.container(border=True):
-                h1, b_s, b_m, b_l, h2, h3 = st.columns([4.2, 1.0, 1.0, 1.0, 1.4, 1.4])
-                with h1: st.markdown("**🤖 智能助手**")
+                st.markdown("**🤖 智能助手**")
+                b_s, b_m, b_l, h2, h3 = st.columns(5)
                 with b_s:
                     if st.button("小", key="ai_sz_s", use_container_width=True):
                         st.session_state.ai_win_size = "S"; st.rerun()
@@ -870,6 +870,7 @@ else:
                     if st.button("收起", key="min_ai_btn", use_container_width=True):
                         st.session_state.ai_win_open = False
                         st.rerun()
+
 
                 with st.expander(f"🧠 团队经验库 ({len(memories)}条)", expanded=False):
                     new_rule = st.text_input("输入新经验让 AI 永久记住：", placeholder="例如：三单客损超4500预警停量", key="teach_ai_input")
