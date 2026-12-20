@@ -418,7 +418,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
                 elif 0 < val < 2:
                     style += "background-color:#f8d7da; color:#721c24; font-weight:bold;"
             
-            is_pct = any(k in c for k in ["下载率", "首充率", "大首充", "大三充", "大三单", "回锅肉占比"])
+            is_pct = any(k in c for k in ["下载率", "首充率", "大首冲", "大三充", "大三单", "回锅肉占比"])
             if isinstance(val, (int, float)):
                 if "首充率" in c:
                     disp_v = f"{val:.1f}%"
