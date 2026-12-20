@@ -684,26 +684,54 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             const iframe = window.frameElement;
             const btn = document.getElementById('fsBtn');
             const scrollBox = document.querySelector('.tbl-scroll');
+            const pDoc = window.parent.document;
+            const sidebar = pDoc.querySelector('section[data-testid="stSidebar"]');
+            const mainBlock = pDoc.querySelector('.block-container');
             if (!iframe) return;
             isFull = !isFull;
             if (isFull) {{
-                iframe.dataset.origStyle = iframe.getAttribute('style') || '';
-                Object.assign(iframe.style, {{
-                    position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh',
-                    zIndex: '999999', backgroundColor: '#ffffff', border: 'none', margin: '0'
-                }});
-                if (scrollBox) scrollBox.style.maxHeight = 'calc(100vh - 66px)';
-                if (btn) {{ btn.textContent = '✕ 退出全屏 (Esc)'; btn.style.background = '#dc2626'; }}
+                iframe.dataset.origH = iframe.style.height || iframe.getAttribute('height') || '';
+                if (sidebar) sidebar.style.setProperty('display', 'none', 'important');
+                if (mainBlock) {{
+                    mainBlock.style.setProperty('max-width', '100%', 'important');
+                    mainBlock.style.setProperty('padding-top', '0.4rem', 'important');
+                    mainBlock.style.setProperty('padding-left', '0.8rem', 'important');
+                    mainBlock.style.setProperty('padding-right', '0.8rem', 'important');
+                }}
+                const targetH = Math.max(480, window.parent.innerHeight - 175);
+                iframe.style.height = targetH + 'px';
+                if (scrollBox) scrollBox.style.maxHeight = (targetH - 64) + 'px';
+                if (btn) {{
+                    btn.textContent = '✕ 退出 (Esc)';
+                    btn.style.background = '#dc2626';
+                    btn.style.padding = '1px 7px';
+                    btn.style.fontSize = '11px';
+                }}
             }} else {{
-                iframe.setAttribute('style', iframe.dataset.origStyle || '');
+                if (sidebar) sidebar.style.removeProperty('display');
+                if (mainBlock) {{
+                    mainBlock.style.removeProperty('max-width');
+                    mainBlock.style.removeProperty('padding-top');
+                    mainBlock.style.removeProperty('padding-left');
+                    mainBlock.style.removeProperty('padding-right');
+                }}
+                if (iframe.dataset.origH) {{
+                    iframe.style.height = iframe.dataset.origH.includes('px') ? iframe.dataset.origH : (iframe.dataset.origH + 'px');
+                }}
                 if (scrollBox) scrollBox.style.maxHeight = '{exact_height - 64}px';
-                if (btn) {{ btn.textContent = '⛶ 全屏查看'; btn.style.background = '#0f172a'; }}
+                if (btn) {{
+                    btn.textContent = '⛶ 全屏查看';
+                    btn.style.background = '#0f172a';
+                    btn.style.padding = '2px 10px';
+                    btn.style.fontSize = '12px';
+                }}
             }}
         }}
 
         document.addEventListener('keydown', (e) => {{
             if (e.key === 'Escape' && isFull) toggleFullScreen();
         }});
+
     </script>
     </body>
     </html>
