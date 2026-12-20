@@ -577,7 +577,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
             const td = e.target.closest('td');
             if (!td) return;
             e.preventDefault();
-            document.getElementById('wrapBox').focus();
+            document.getElementById('wrapBox').focus({{ preventScroll: true }});
             isDown = true;
             dragReady = false;
             startCell = getCoords(td);
