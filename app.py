@@ -421,6 +421,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
                     disp_v = f"{val:.1f}"
             else:
                 disp_v = f"{val}%" if is_pct else str(val)
+
             
             is_num = "1" if isinstance(val, (int, float)) else "0"
             tds.append(f"<td data-num='{is_num}' style='{style}'>{disp_v}</td>")
