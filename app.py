@@ -995,6 +995,7 @@ else:
                                 }
                             });
                         };
+
                         Object.assign(targetEl.style, {
                             position: "fixed", bottom: "24px", right: "24px", zIndex: "99999",
                             maxWidth: "94vw", maxHeight: "92vh", backgroundColor: "#ffffff",
