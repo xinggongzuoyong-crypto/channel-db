@@ -125,8 +125,9 @@ if not st.session_state.logged_in_user:
                             st.success("🎉 注册成功，正在进入系统...")
                             st.rerun()
     st.stop()
-@st.cache_data(ttl=900, show_spinner="正在加载最新数据...")
-def load_all_data():
+@st.cache_data(ttl=3600, show_spinner="正在加载最新数据...")
+def load_all_data(sync_ver):
+
     all_data = []
     start_idx = 0
     cols = "record_date,channel,operator_name,method,fans,downloads,first_pay,big_first_pay,second_pay,third_pay,big_third_pay,fourth_pay,fifth_pay,sixth_pay,customer_loss"
@@ -172,7 +173,7 @@ def process_and_upload(rows_list):
 
 df = load_all_data()
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=30)
 def get_last_updated_cached():
     cfg_time = supabase.table("app_config").select("last_updated").eq("id", 1).execute()
     return cfg_time.data[0].get("last_updated") if (cfg_time.data and cfg_time.data[0].get("last_updated")) else "暂无记录"
@@ -184,6 +185,8 @@ def get_saved_fan_price():
     return float(val) if val is not None else 0.0
 
 last_up = get_last_updated_cached()
+df = load_all_data(last_up)
+
 saved_fp = get_saved_fan_price()
 bj_now = get_bj_now()
 bj_today_str = bj_now.strftime('%Y-%m-%d')
