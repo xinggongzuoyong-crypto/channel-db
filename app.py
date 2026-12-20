@@ -987,14 +987,21 @@ else:
                             targetEl.style.top = "auto";
                             targetEl.style.right = "24px";
                             targetEl.style.bottom = "24px";
-                            const innerH = Math.max(220, h - 180);
+                            const innerH = Math.max(240, h - 185);
+                            const chatBoxes = targetEl.querySelectorAll('[data-testid="stVerticalBlockBorderWrapper"]');
+                            if (chatBoxes.length > 1) {
+                                const innerBox = chatBoxes[chatBoxes.length - 1];
+                                innerBox.style.setProperty('height', innerH + 'px', 'important');
+                                innerBox.style.setProperty('max-height', innerH + 'px', 'important');
+                            }
                             targetEl.querySelectorAll('div').forEach(d => {
-                                if (d.style && d.style.height && d.style.height.includes('px') && parseInt(d.style.height) >= 180 && d !== targetEl) {
-                                    d.style.height = innerH + "px";
-                                    d.style.maxHeight = innerH + "px";
+                                if (d !== targetEl && d.getAttribute('style') && d.getAttribute('style').includes('280px')) {
+                                    d.style.setProperty('height', innerH + 'px', 'important');
+                                    d.style.setProperty('max-height', innerH + 'px', 'important');
                                 }
                             });
                         };
+
 
                         Object.assign(targetEl.style, {
                             position: "fixed", bottom: "24px", right: "24px", zIndex: "99999",
