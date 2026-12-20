@@ -418,7 +418,7 @@ def render_native_fast_table(target_df, max_rows=1000, tbl_id="main", show_summa
                 elif 0 < val < 2:
                     style += "background-color:#f8d7da; color:#721c24; font-weight:bold;"
             
-            is_pct = any(k in c for k in ["下载率", "首充率", "大首充占比", "大三充占比", "大三单占比", "回锅肉占比"])
+            is_pct = any(k in c for k in ["下载率", "首充率", "大首充", "大三充", "大三单", "回锅肉占比"])
             if isinstance(val, (int, float)):
                 if "首充率" in c:
                     disp_v = f"{val:.1f}%"
@@ -754,7 +754,7 @@ else:
             op_rank_df = op_rank_df[op_rank_df['channel'] == sel_r_ch].reset_index(drop=True)
             op_rank_df['排名'] = range(1, len(op_rank_df) + 1)
         render_native_fast_table(op_rank_df, max_rows=1000, tbl_id="tab4_op", show_summary=False)
-    elif view_tab == "🧮 排粉模拟器":
+       elif view_tab == "🧮 排粉模拟器":
         st.markdown("#### 🧮 排粉模拟器（粘贴今日排粉组合，一键透视过去 3天 / 7天 / 15天 / 30天 历史表现）")
         sel_windows = st.multiselect(
             "选择要对比的历史周期（默认 3天、7天，可按需添加 15天/30天）：",
@@ -811,30 +811,28 @@ else:
                     m = base_sim.merge(agg, left_on=["渠道", "打手"], right_on=["channel", "operator_name"], how="left").fillna(0)
                     cost_s = m['_fans'] * fan_price
                     out_df[f"{w_label}粉量"] = m['_fans'].astype(int)
-                    out_df[f"{w_label}下载率"] = (m['_dl'] / m['_fans'].replace(0, pd.NA) * 100).fillna(0).round(0).astype(int)
-                    out_df[f"{w_label}大首冲占比"] = (m['_bp1'] / m['_p1'].replace(0, pd.NA) * 100).fillna(0).round(0).astype(int)
+                    out_df[f"{w_label}大首冲"] = (m['_bp1'] / m['_p1'].replace(0, pd.NA) * 100).fillna(0).round(0).astype(int)
                     out_df[f"{w_label}三单成本"] = (cost_s / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
                     out_df[f"{w_label}总客损"] = m['_loss'].round(0).astype(int)
-                    out_df[f"{w_label}三单客损"] = (m['_loss'] / m['_p3'].replace(0, pd.NA)).fillna(0).round(0).astype(int)
+                    out_df[f"{w_label}大三单"] = (m['_bp3'] / m['_p3'].replace(0, pd.NA) * 100).fillna(0).round(0).astype(int)
                     out_df[f"{w_label}资源倍数"] = (m['_loss'] / cost_s.replace(0, pd.NA)).fillna(0).round(1)
 
                     sf = int(m['_fans'].sum())
-                    sdl = int(m['_dl'].sum())
                     sp1, sbp1 = int(m['_p1'].sum()), int(m['_bp1'].sum())
                     sp3, sbp3 = int(m['_p3'].sum()), int(m['_bp3'].sum())
                     sloss = int(round(float(m['_loss'].sum())))
                     scost = sf * fan_price
                     smult = round(sloss / scost, 1) if scost > 0 else 0.0
                     tot_summaries.append(
-                        f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 下载率 **{int(round(sdl/sf*100)) if sf>0 else 0}%** ｜ "
-                        f"大首冲占比 **{int(round(sbp1/sp1*100)) if sp1>0 else 0}%** ｜ 大三单占比 **{int(round(sbp3/sp3*100)) if sp3>0 else 0}%** ｜ "
+                        f"**【近{w_label}组合总计】** 粉量 **{sf}** ｜ 大首冲 **{int(round(sbp1/sp1*100)) if sp1>0 else 0}%** ｜ "
                         f"三单成本 **{int(round(scost/sp3)) if sp3>0 else 0}** ｜ 总客损 **{sloss}** ｜ "
-                        f"三单客损 **{int(round(sloss/sp3)) if sp3>0 else 0}** ｜ 资源倍数 **{smult}**"
+                        f"大三单 **{int(round(sbp3/sp3*100)) if sp3>0 else 0}%** ｜ 资源倍数 **{smult}**"
                     )
 
                 for line_info in tot_summaries:
                     st.info(line_info)
                 render_native_fast_table(out_df, max_rows=5000, tbl_id="tab5_sim", show_summary=False)
+
 
     @st.cache_data(ttl=60)
     def get_ai_memories():
