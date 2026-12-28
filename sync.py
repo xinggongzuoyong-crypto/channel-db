@@ -18,7 +18,7 @@ def run_sync(sheet_url: str):
     file_id = m.group(1)
     export_url = "https://" + domain_prefix + "/spreadsheets/d/" + file_id + "/export?format=xlsx"
     try:
-        resp = requests.get(export_url, timeout=45)
+        resp = requests.get(export_url, timeout=120)
         if resp.status_code != 200 or b"<html" in resp.content[:200].lower():
             return 0, "谷歌表格下载失败！请确认已开启【知道链接的任何人可查看】。"
     except Exception as e:
